@@ -97,3 +97,15 @@ def load_central_test_data(
     test_ds = TensorDataset(torch.from_numpy(X_test), torch.from_numpy(y_test))
     testloader = DataLoader(test_ds, batch_size=batch_size, shuffle=False)
     return testloader, int(meta["in_dim"]), int(meta["n_classes"])
+
+
+def load_central_train_data(
+    task_mode: str = "binary",
+    batch_size: int = 64,
+    data_dir: str = "data/processed",
+) -> tuple[DataLoader, int, int]:
+    """Trả về toàn bộ tập train dùng cho baseline centralized."""
+    X_train, y_train, _, _, meta = _load_arrays(task_mode, data_dir)
+    train_ds = TensorDataset(torch.from_numpy(X_train), torch.from_numpy(y_train))
+    trainloader = DataLoader(train_ds, batch_size=batch_size, shuffle=True)
+    return trainloader, int(meta["in_dim"]), int(meta["n_classes"])

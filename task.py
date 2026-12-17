@@ -17,6 +17,17 @@ HIDDEN = (128, 64)
 DROPOUT = 0.2
 
 
+def set_seed(seed: int = 42) -> None:
+    """Đặt seed thống nhất cho các baseline và các phép kiểm thử."""
+    import random
+
+    random.seed(seed)
+    np.random.seed(seed)
+    torch.manual_seed(seed)
+    if torch.cuda.is_available():
+        torch.cuda.manual_seed_all(seed)
+
+
 class MLP(nn.Module):
     """MLP hai lớp ẩn: d -> 128 -> 64 -> C; đầu ra là logits."""
     def __init__(

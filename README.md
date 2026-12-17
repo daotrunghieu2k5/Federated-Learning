@@ -103,6 +103,15 @@ python plot_results.py --task-mode binary
 
 CSV nằm trong `results/<task-mode>/`. Chỉ chạy `analyze_results.py` khi đã chuẩn bị các CSV theo quy ước tên/định dạng mô tả ở đầu file; công cụ này không tự huấn luyện mô hình.
 
+Baseline dùng chung `MLP`, `train_local`, `test` và seed với Flower:
+
+```powershell
+python run_baselines.py --task-mode binary --partition-type iid --epochs 2
+python analyze_results.py --results results/binary --out analysis_out
+```
+
+Mặc định baseline chạy `rounds * local-epochs = 30 * 3` epoch. Có thể đổi bằng `--epochs`. Centralized dùng toàn bộ train set; local-only dùng đúng partition từ `data.py` và ghi thêm `local_only_clients.csv` (chi tiết từng client), `centralized_history.csv` và `local_only_history.csv` để theo dõi từng epoch. Hai file `centralized.csv` và `local_only.csv` giữ schema metric của CSV Flower để `analyze_results.py` tạo bảng có hàng Centralized và Local-only.
+
 ## 5. Cấu hình mô hình chuẩn
 
 - Input dimension: đọc từ `meta.json` sau tiền xử lý.
