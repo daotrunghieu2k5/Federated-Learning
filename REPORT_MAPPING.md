@@ -9,7 +9,7 @@
 | 2.4.2 Server/Client Flower | `server_app.py`, `client_app.py`, `data.py` | Server điều phối; Client fit/evaluate; dữ liệu chia IID/Dirichlet |
 | 2.4.3 FedAvg | `server_app.py: FedAvg`; `client_app.py: fit` | tổng hợp tham số theo số mẫu Client |
 | 2.4.4 FedProx | `server_app.py: FedProx`; `task.py: train_local` | gửi proximal_mu; thêm (mu/2)||w-w_t||² vào loss cục bộ |
-| 2.2 Tiền xử lý | `prepare_data.py`, `verify_preprocess.py` | Làm sạch theo đúng thứ tự báo cáo, tạo `meta.json` và `preprocess_report.json`; synthetic chỉ kiểm tra kỹ thuật |
+| 2.2 Tiền xử lý | `prepare_data.py`, `verify_preprocess.py` | Làm sạch theo đúng thứ tự báo cáo, tạo `meta.json` và `preprocess_report.json`; verify mặc định linh động theo kích thước thực tế, `--compare-report` mới đối chiếu số cố định |
 | 2.5 / 1.5 Chỉ số | `task.py: compute_metrics`, `task.py: test_per_class`, `server_app.py` | Binary: ATTACK là lớp dương; Precision/Recall/F1 của ATTACK, Macro-F1, FPR, Loss và confusion counts. Multiclass: Precision/Recall/F1 là macro, FPR là trung bình one-vs-rest |
 | 3.1 Dữ liệu và partition | `data.py`, `export_partitions.py` | Partition IID phân tầng hoặc Dirichlet; `partition_<iid|a0.5|a0.1>.csv` có client, class, count |
 | 3.2.1 Kết quả FL | `run_experiments.py`, `server_app.py` | CSV theo round, có metric binary/multiclass đúng quy ước; vòng cuối có `perclass_*.csv` |

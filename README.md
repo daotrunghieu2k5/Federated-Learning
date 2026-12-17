@@ -61,7 +61,7 @@ Pipeline tiền xử lý thực hiện theo đúng thứ tự báo cáo: chuẩn
 python verify_preprocess.py --processed-dir data/processed/binary
 ```
 
-Công cụ sẽ in PASS/FAIL riêng cho từng con số và không tự điều chỉnh dữ liệu. Nếu bước loại trùng FAIL, có thể thử thủ công hai biến thể cần ghi nhận riêng: loại trùng trước khi bỏ cột, hoặc phân tầng theo nhãn đa lớp.
+Công cụ kiểm tra nhất quán theo kích thước thực tế trong `meta.json` và `preprocess_report.json`, nên dùng được cho mọi kích thước input. Thêm `--compare-report` nếu muốn đối chiếu riêng với các số cố định của báo cáo CIC-IDS2017. Công cụ sẽ in PASS/FAIL riêng cho từng kiểm tra và không tự điều chỉnh dữ liệu. Nếu bước loại trùng FAIL, có thể thử thủ công hai biến thể cần ghi nhận riêng: loại trùng trước khi bỏ cột, hoặc phân tầng theo nhãn đa lớp.
 
 ## 3. Chạy Flower
 
