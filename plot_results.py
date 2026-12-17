@@ -23,7 +23,7 @@ def plot_group(
         return
 
     fig, axes = plt.subplots(1, 3, figsize=(15, 4.5))
-    metrics = [("accuracy", "Accuracy"), ("f1", "F1-score"), ("loss", "Loss")]
+    metrics = [("f1", "F1-score"), ("macro_f1", "Macro-F1"), ("fpr", "FPR")]
 
     for ax, (col, ylabel) in zip(axes, metrics):
         for df, label in loaded:
@@ -66,7 +66,8 @@ def main() -> None:
     plot_group(
         results_dir,
         [
-            ("noniid_a0.5_fedavg", "FedAvg (μ=0)"),
+            ("fedavg_a0.5", "FedAvg (μ=0)"),
+            ("fedprox_mu0.001_a0.5", "FedProx (μ=0.001)"),
             ("fedprox_mu0.01_a0.5", "FedProx (μ=0.01)"),
             ("fedprox_mu0.1_a0.5", "FedProx (μ=0.1)"),
             ("fedprox_mu1.0_a0.5", "FedProx (μ=1.0)"),
@@ -79,7 +80,8 @@ def main() -> None:
     plot_group(
         results_dir,
         [
-            ("noniid_a0.1_fedavg", "FedAvg (μ=0)"),
+            ("fedavg_a0.1", "FedAvg (μ=0)"),
+            ("fedprox_mu0.001_a0.1", "FedProx (μ=0.001)"),
             ("fedprox_mu0.01_a0.1", "FedProx (μ=0.01)"),
             ("fedprox_mu0.1_a0.1", "FedProx (μ=0.1)"),
             ("fedprox_mu1.0_a0.1", "FedProx (μ=1.0)"),

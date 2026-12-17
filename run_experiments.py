@@ -9,19 +9,42 @@ from pathlib import Path
 import pandas as pd
 
 
-DEFAULT_EXPERIMENTS = [
-    # (output_name, partition_type, alpha, strategy, proximal_mu)
-    ("fedavg_iid", "iid", 0.5, "fedavg", 0.0),
-    ("fedprox_mu0.1_iid", "iid", 0.5, "fedprox", 0.1),
-    ("fedavg_a0.5", "dirichlet", 0.5, "fedavg", 0.0),
-    ("fedprox_mu0.01_a0.5", "dirichlet", 0.5, "fedprox", 0.01),
-    ("fedprox_mu0.1_a0.5", "dirichlet", 0.5, "fedprox", 0.1),
-    ("fedprox_mu1.0_a0.5", "dirichlet", 0.5, "fedprox", 1.0),
-    ("fedavg_a0.1", "dirichlet", 0.1, "fedavg", 0.0),
-    ("fedprox_mu0.01_a0.1", "dirichlet", 0.1, "fedprox", 0.01),
-    ("fedprox_mu0.1_a0.1", "dirichlet", 0.1, "fedprox", 0.1),
-    ("fedprox_mu1.0_a0.1", "dirichlet", 0.1, "fedprox", 1.0),
-]
+PARTITIONS = [("iid", "iid", 0.5), ("a0.5", "dirichlet", 0.5), ("a0.1", "dirichlet", 0.1)]
+PROXIMAL_MUS = ("0.001", "0.01", "0.1", "1.0")
+
+
+def experiment_name(strategy: str, partition_name: str, mu: str = "0.0") -> str:
+    """Tạo đúng một quy ước tên cho mọi thí nghiệm."""
+    return (
+        f"fedavg_{partition_name}"
+        if strategy == "fedavg"
+        else f"fedprox_mu{mu}_{partition_name}"
+    )
+
+
+DEFAULT_EXPERIMENTS = []
+for partition_name, partition_type, alpha in PARTITIONS:
+    DEFAULT_EXPERIMENTS.append(
+        (experiment_name("fedavg", partition_name), partition_type, alpha, "fedavg", 0.0)
+    )
+    for mu_text in PROXIMAL_MUS:
+        DEFAULT_EXPERIMENTS.append(
+            (
+                experiment_name("fedprox", partition_name, mu_text),
+                partition_type,
+                alpha,
+                "fedprox",
+                float(mu_text),
+            )
+        )
+
+QUICK_NAMES = {
+    experiment_name("fedavg", "iid"),
+    experiment_name("fedavg", "a0.5"),
+    experiment_name("fedprox", "a0.5", "0.1"),
+    experiment_name("fedavg", "a0.1"),
+    experiment_name("fedprox", "a0.1", "0.1"),
+}
 
 def find_flwr_executable() -> str:
     """Tìm file thực thi flwr trong cùng môi trường Python hiện tại."""
@@ -147,6 +170,8 @@ def summarize_results(
                 "precision": None,
                 "recall": None,
                 "f1": None,
+                "macro_f1": None,
+                "fpr": None,
                 "rounds_to_95pct_best": None,
             })
             continue
@@ -154,9 +179,10 @@ def summarize_results(
         if df.empty:
             continue
         final = df.iloc[-1]
-        best_acc = df["accuracy"].max()
-        target_acc = 0.95 * best_acc
-        reached = df[(df["round"] > 0) & (df["accuracy"] >= target_acc)]
+        after_init = df[df["round"] > 0]
+        best_f1 = after_init["f1"].max()
+        target_f1 = 0.95 * best_f1
+        reached = after_init[after_init["f1"] >= target_f1]
         conv_round = int(reached.iloc[0]["round"]) if not reached.empty else int(final["round"])
 
         rows.append({
@@ -171,6 +197,8 @@ def summarize_results(
             "precision": round(float(final["precision"]), 4),
             "recall": round(float(final["recall"]), 4),
             "f1": round(float(final["f1"]), 4),
+            "macro_f1": round(float(final["macro_f1"]), 4),
+            "fpr": round(float(final["fpr"]), 4),
             "rounds_to_95pct_best": conv_round,
         })
 
@@ -192,28 +220,54 @@ def main() -> None:
     parser.add_argument(
         "--quick",
         action="store_true",
-        help="Chạy nhanh 4 kịch bản đại diện (IID FedAvg, Non-IID a=0.5 FedAvg/FedProx, Non-IID a=0.1 FedAvg/FedProx).",
+        help=f"Chạy nhanh {len(QUICK_NAMES)} kịch bản đại diện.",
+    )
+    parser.add_argument("--list", action="store_true", help="In tên toàn bộ thí nghiệm rồi thoát.")
+    parser.add_argument("--only", help="Chỉ chạy các tên, phân cách bằng dấu phẩy.")
+    parser.add_argument(
+        "--skip-existing",
+        action="store_true",
+        help="Bỏ qua CSV đã đủ rounds+1 dòng; hữu ích khi chạy tiếp sau Colab bị ngắt.",
     )
     args = parser.parse_args()
 
-    experiments = DEFAULT_EXPERIMENTS
+    if args.list:
+        for experiment in DEFAULT_EXPERIMENTS:
+            print(experiment[0])
+        return
+
+    experiments = DEFAULT_EXPERIMENTS.copy()
     if args.quick:
-        keep = {
-            "fedavg_iid",
-            "fedavg_a0.5",
-            "fedprox_mu0.1_a0.5",
-            "fedavg_a0.1",
-            "fedprox_mu0.1_a0.1",
-        }
-        experiments = [e for e in DEFAULT_EXPERIMENTS if e[0] in keep]
+        experiments = [e for e in experiments if e[0] in QUICK_NAMES]
+    if args.only:
+        requested = [name.strip() for name in args.only.split(",") if name.strip()]
+        known = {e[0] for e in DEFAULT_EXPERIMENTS}
+        unknown = sorted(set(requested) - known)
+        if unknown:
+            parser.error(f"Tên thí nghiệm không hợp lệ: {', '.join(unknown)}")
+        experiments = [e for e in experiments if e[0] in requested]
 
     flwr_bin = find_flwr_executable()
     results_dir = Path("results") / args.task_mode
 
-    configure_simulation(flwr_bin, args.num_clients)
-
     statuses = {}
-    for name, part_type, alpha, strategy, mu in experiments:
+    pending = []
+    for experiment in experiments:
+        name = experiment[0]
+        csv_path = results_dir / f"{name}.csv"
+        if args.skip_existing:
+            complete, detail = validate_metrics_csv(csv_path, args.rounds)
+            if complete:
+                print(f"Bỏ qua {name}: CSV đã đủ {args.rounds + 1} dòng.")
+                statuses[name] = True
+                continue
+            print(f"Chạy lại {name}: {detail}.")
+        pending.append(experiment)
+
+    if pending:
+        configure_simulation(flwr_bin, args.num_clients)
+
+    for name, part_type, alpha, strategy, mu in pending:
         out_csv = results_dir / f"{name}.csv"
         try:
             statuses[name] = run_single(

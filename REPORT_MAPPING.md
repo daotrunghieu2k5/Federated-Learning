@@ -9,13 +9,14 @@
 | 2.4.2 Server/Client Flower | `server_app.py`, `client_app.py`, `data.py` | Server điều phối; Client fit/evaluate; dữ liệu chia IID/Dirichlet |
 | 2.4.3 FedAvg | `server_app.py: FedAvg`; `client_app.py: fit` | tổng hợp tham số theo số mẫu Client |
 | 2.4.4 FedProx | `server_app.py: FedProx`; `task.py: train_local` | gửi proximal_mu; thêm (mu/2)||w-w_t||² vào loss cục bộ |
+| 1.5, 2.5, 3.2.1 Chỉ số | `task.py: compute_metrics`, `server_app.py: make_evaluate_fn` | Nhị phân: lớp dương 1 = ATTACK; Accuracy, Precision/Recall/F1 của ATTACK, Macro-F1, FPR=FP/(FP+TN), Loss và TN/FP/FN/TP. Đa lớp: các chỉ số chính là Macro-average, FPR là trung bình one-vs-rest |
 
 ## Các điểm phải kiểm tra trước khi chốt báo cáo
 
 1. Số đặc trưng đầu vào phải lấy từ `data/processed/<task-mode>/meta.json`, không mặc định 78 nếu pipeline đã loại cột hoặc thay đổi dữ liệu.
 2. Số lớp C phụ thuộc `task-mode` (binary hoặc multiclass).
 3. Cấu hình Flower thực tế có thể ghi đè local-epochs, learning-rate, batch-size, số vòng, số Client.
-4. Metrics trong bản tích hợp là Macro-average. Nếu báo cáo dùng Weighted-average thì phải thống nhất một cách tính và chạy lại thực nghiệm.
+4. Ở binary, Precision/Recall/F1 là của lớp ATTACK; ở multiclass, các chỉ số này là Macro-average. Không trộn Macro-average với Weighted-average khi lập bảng báo cáo.
 5. `train_local` dùng tham số toàn cục nhận từ Server làm mốc proximal cố định trong toàn bộ local training round.
 6. Chỉ ghi kết quả và cấu hình phần cứng sau khi chạy thực nghiệm thật.
 

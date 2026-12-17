@@ -13,15 +13,14 @@ from task import IDSNet, get_weights, set_weights, test
 
 
 def weighted_average(metrics: list[tuple[int, Metrics]]) -> Metrics:
-    """Gộp các chỉ số đánh giá (accuracy, precision, recall, f1) theo số mẫu của client."""
-    total = sum(n for n, _ in metrics)
-    if total == 0:
-        return {}
-    keys = ["accuracy", "precision", "recall", "f1"]
+    """Gộp các metrics có mặt theo số mẫu, không yêu cầu đủ mọi khóa."""
+    keys = ["accuracy", "precision", "recall", "f1", "macro_f1", "fpr"]
     aggregated = {}
     for k in keys:
-        if all(k in m for _, m in metrics):
-            aggregated[k] = sum(n * float(m[k]) for n, m in metrics) / total
+        present = [(n, m) for n, m in metrics if k in m]
+        total = sum(n for n, _ in present)
+        if total:
+            aggregated[k] = float(sum(n * float(m[k]) for n, m in present) / total)
     return aggregated
 
 
@@ -51,7 +50,10 @@ def make_evaluate_fn(
         out_path.parent.mkdir(parents=True, exist_ok=True)
         with out_path.open("w", newline="", encoding="utf-8") as f:
             writer = csv.writer(f)
-            writer.writerow(["round", "loss", "accuracy", "precision", "recall", "f1"])
+            writer.writerow([
+                "round", "loss", "accuracy", "precision", "recall", "f1",
+                "macro_f1", "fpr", "tn", "fp", "fn", "tp",
+            ])
 
     def evaluate(server_round: int, parameters, config):
         model = IDSNet(in_dim, n_classes)
@@ -68,6 +70,10 @@ def make_evaluate_fn(
                     f"{metrics['precision']:.6f}",
                     f"{metrics['recall']:.6f}",
                     f"{metrics['f1']:.6f}",
+                    f"{metrics['macro_f1']:.6f}",
+                    f"{metrics['fpr']:.6f}",
+                    metrics.get("tn", ""), metrics.get("fp", ""),
+                    metrics.get("fn", ""), metrics.get("tp", ""),
                 ])
         return float(loss), metrics
 

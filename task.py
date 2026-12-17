@@ -9,7 +9,7 @@ from typing import Sequence
 import numpy as np
 import torch
 import torch.nn as nn
-from sklearn.metrics import accuracy_score, precision_recall_fscore_support
+from sklearn.metrics import confusion_matrix, precision_recall_fscore_support
 from sklearn.model_selection import StratifiedKFold
 
 
@@ -208,6 +208,60 @@ def train(
     )
 
 
+def compute_metrics(
+    y_true: np.ndarray,
+    y_pred: np.ndarray,
+    n_classes: int,
+) -> dict:
+    """Tính metrics báo cáo, trả về chỉ kiểu Python nguyên thủy."""
+    y_true = np.asarray(y_true)
+    y_pred = np.asarray(y_pred)
+    labels = list(range(n_classes))
+    cm = confusion_matrix(y_true, y_pred, labels=labels)
+    accuracy = float(np.mean(y_true == y_pred)) if len(y_true) else 0.0
+
+    if n_classes == 2:
+        tn, fp, fn, tp = (int(value) for value in cm.ravel())
+        precision, recall, f1, _ = precision_recall_fscore_support(
+            y_true, y_pred, labels=[1], average="binary", zero_division=0
+        )
+        macro_f1 = precision_recall_fscore_support(
+            y_true, y_pred, labels=labels, average="macro", zero_division=0
+        )[2]
+        return {
+            "accuracy": accuracy,
+            "precision": float(precision),
+            "recall": float(recall),
+            "f1": float(f1),
+            "macro_f1": float(macro_f1),
+            "fpr": float(fp / (fp + tn)) if (fp + tn) else 0.0,
+            "tn": tn,
+            "fp": fp,
+            "fn": fn,
+            "tp": tp,
+        }
+
+    precision, recall, f1, _ = precision_recall_fscore_support(
+        y_true, y_pred, labels=labels, average="macro", zero_division=0
+    )
+    fpr_values = []
+    total = int(cm.sum())
+    for class_id in labels:
+        tp = int(cm[class_id, class_id])
+        fn = int(cm[class_id, :].sum() - tp)
+        fp = int(cm[:, class_id].sum() - tp)
+        tn = total - tp - fn - fp
+        fpr_values.append(fp / (fp + tn) if (fp + tn) else 0.0)
+    return {
+        "accuracy": accuracy,
+        "precision": float(precision),
+        "recall": float(recall),
+        "f1": float(f1),
+        "macro_f1": float(f1),
+        "fpr": float(np.mean(fpr_values)) if fpr_values else 0.0,
+    }
+
+
 @torch.no_grad()
 def test(
     model: nn.Module,
@@ -231,15 +285,7 @@ def test(
         raise ValueError("DataLoader đánh giá không có dữ liệu.")
     y_true = np.concatenate(targets)
     y_pred = np.concatenate(predictions)
-    precision, recall, f1, _ = precision_recall_fscore_support(
-        y_true, y_pred, average="macro", zero_division=0
-    )
-    return total_loss / len(y_true), {
-        "accuracy": float(accuracy_score(y_true, y_pred)),
-        "precision": float(precision),
-        "recall": float(recall),
-        "f1": float(f1),
-    }
+    return total_loss / len(y_true), compute_metrics(y_true, y_pred, n_classes=int(logits.shape[1]))
 
 
 # Tên hàm cũ của Dự án 2, để các đoạn mã ngoài dự án có thể import lại.

@@ -121,7 +121,9 @@ Các tham số có thể thay đổi qua cấu hình Flower; khi thay đổi c�
 
 ## 6. Chỉ số đánh giá
 
-`task.py` và `server_app.py` tính Precision, Recall và F1 theo **Macro-average**, cùng Accuracy và Loss trên tập kiểm thử chung. Không trộn Macro-average với Weighted-average khi lập bảng báo cáo.
+Ở chế độ nhị phân, lớp dương là `1 = ATTACK`. `task.py` và `server_app.py` ghi Accuracy, Precision, Recall và F1-score của lớp ATTACK, Macro-F1, FPR = `FP/(FP+TN)`, Loss và các phần tử `tn, fp, fn, tp`. Ở chế độ đa lớp, Accuracy, Precision, Recall và F1 là Macro-average; `macro_f1` trùng F1 macro, còn `fpr` là trung bình FPR one-vs-rest và các cột confusion nhị phân để trống.
+
+`run_experiments.py --list` liệt kê 15 cấu hình (FedAvg trên IID/a0.5/a0.1 và FedProx với μ = 0.001, 0.01, 0.1, 1.0 trên ba phân phối). Có thể chạy tiếp sau gián đoạn bằng `--skip-existing`, hoặc giới hạn bằng `--only name1,name2`.
 
 ## 7. Giới hạn và kiểm chứng
 
