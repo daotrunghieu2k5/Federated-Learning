@@ -44,7 +44,7 @@ def plot_group(
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Vẽ biểu đồ kết quả thực nghiệm FL.")
-    parser.add_argument("--task-mode", choices=["binary", "multiclass"], default="multiclass")
+    parser.add_argument("--task-mode", choices=["binary", "multiclass"], default="binary")
     args = parser.parse_args()
 
     results_dir = Path("results") / args.task_mode

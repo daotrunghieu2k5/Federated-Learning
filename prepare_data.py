@@ -41,19 +41,26 @@ def normalize_label(label: str) -> str:
 
 def preprocess_cicids_dataframe(
     df: pd.DataFrame,
+    inplace: bool = False,
 ) -> tuple[pd.DataFrame, pd.Series, dict]:
-    """Thực hiện đúng thứ tự tiền xử lý mô tả trong báo cáo mục 2.2.2."""
-    df = df.copy()
+    """Thực hiện đúng thứ tự tiền xử lý mô tả trong báo cáo mục 2.2.2.
+
+    inplace=True cho phép giải phóng `df` đầu vào để giảm bộ nhớ đỉnh (dữ liệu thật ~2,8 triệu dòng).
+    """
+    if not inplace:
+        df = df.copy()
+    raw_rows = int(len(df))
     df.columns = [c.strip() for c in df.columns]
 
     label_col = next((c for c in df.columns if c.lower() == "label"), None)
     if label_col is None:
         raise ValueError("Không tìm thấy cột 'Label' trong dữ liệu.")
 
-    y_raw = df[label_col].map(normalize_label)
-    X_df = df.drop(columns=[label_col]).apply(pd.to_numeric, errors="coerce")
+    y_raw = df.pop(label_col).map(normalize_label)
+    X_df = df
+    for column in X_df.columns[X_df.dtypes == object]:
+        X_df[column] = pd.to_numeric(X_df[column], errors="coerce")
 
-    # Phát hiện trên toàn bộ dữ liệu trước khi có bước lấy mẫu.
     constant_columns = [
         column for column in X_df.columns
         if X_df[column].nunique(dropna=True) <= 1
@@ -73,26 +80,35 @@ def preprocess_cicids_dataframe(
         )
     if dropped_columns:
         print(f"Cột đã bỏ: {dropped_columns}")
-        X_df = X_df.drop(columns=dropped_columns)
+        X_df.drop(columns=dropped_columns, inplace=True)
 
-    inf_cells = int(np.isinf(X_df.to_numpy(dtype=np.float64)).sum())
-    nan_cells = int(X_df.isna().to_numpy().sum())
-    X_df = X_df.replace([np.inf, -np.inf], np.nan)
-    valid_mask = ~X_df.isna().any(axis=1) & y_raw.notna() & (y_raw != "")
-    invalid_rows = int((~valid_mask).sum())
-    X_df = X_df.loc[valid_mask].reset_index(drop=True)
-    y_raw = y_raw.loc[valid_mask].reset_index(drop=True)
+    inf_cells = nan_cells = 0
+    invalid = np.zeros(len(X_df), dtype=bool)
+    for column in X_df.columns:           # theo từng cột để tránh sao chép toàn bộ ma trận
+        values = X_df[column].to_numpy()
+        if values.dtype.kind == "f":
+            inf_mask = np.isinf(values)
+            nan_mask = np.isnan(values)
+            inf_cells += int(inf_mask.sum())
+            nan_cells += int(nan_mask.sum())
+            invalid |= inf_mask | nan_mask
+    invalid |= (y_raw.isna() | (y_raw == "")).to_numpy()
+    invalid_rows = int(invalid.sum())
+    if invalid_rows:
+        keep = ~invalid
+        X_df = X_df.loc[keep].reset_index(drop=True)
+        y_raw = y_raw.loc[keep].reset_index(drop=True)
+    del df
 
-    combined = X_df.copy()
-    combined["Label"] = y_raw.to_numpy()
-    duplicate_mask = combined.duplicated(keep="first")
+    X_df["Label"] = y_raw.to_numpy()
+    duplicate_mask = X_df.duplicated(keep="first")
     duplicate_rows = int(duplicate_mask.sum())
-    combined = combined.loc[~duplicate_mask].reset_index(drop=True)
-    y_raw = combined.pop("Label")
-    X_df = combined
+    if duplicate_rows:
+        X_df = X_df.loc[~duplicate_mask.to_numpy()].reset_index(drop=True)
+    y_raw = X_df.pop("Label")
 
     report = {
-        "raw_rows": int(len(df)),
+        "raw_rows": raw_rows,
         "dropped_columns": dropped_columns,
         "detected_constant_columns": sorted(detected_constants),
         "inf_cells": inf_cells,
@@ -123,11 +139,12 @@ def load_raw_csvs_with_report(input_dir: Path, seed: int = 42) -> tuple[pd.DataF
     frames = []
     for path in csv_files:
         print(f"Đang đọc {path.name}...")
-        df = pd.read_csv(path, low_memory=False)
-        frames.append(df)
+        frames.append(pd.read_csv(path, low_memory=False,
+                                  encoding="utf-8", encoding_errors="replace"))
 
     full_df = pd.concat(frames, ignore_index=True)
-    return preprocess_cicids_dataframe(full_df)
+    del frames
+    return preprocess_cicids_dataframe(full_df, inplace=True)
 
 
 def load_raw_csvs(input_dir: Path, max_samples: int | None = None, seed: int = 42) -> tuple[pd.DataFrame, pd.Series]:
