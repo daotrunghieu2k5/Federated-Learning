@@ -66,7 +66,7 @@ def run_single(
         flwr_bin,
         "run",
         ".",
-        "local-simulation",
+        "local",
         "--stream",
         "--run-config",
         run_cfg,
@@ -76,6 +76,23 @@ def run_single(
     env = os.environ.copy()
     py_dir = str(Path(sys.executable).parent)
     env["PATH"] = py_dir + os.pathsep + env.get("PATH", "")
+    env["FLWR_DISABLE_RUNTIME_DEPENDENCY_INSTALLATION"] = "1"
+    subprocess.run(cmd, check=True, env=env)
+
+
+def configure_simulation(flwr_bin: str, num_clients: int) -> None:
+    """Đặt số SuperNode ảo của Simulation Runtime cho Flower 1.46.0."""
+    cmd = [
+        flwr_bin,
+        "federation",
+        "simulation-config",
+        f"--num-supernodes={num_clients}",
+    ]
+    print("Cấu hình Simulation Runtime:", " ".join(cmd))
+    env = os.environ.copy()
+    py_dir = str(Path(sys.executable).parent)
+    env["PATH"] = py_dir + os.pathsep + env.get("PATH", "")
+    env["FLWR_DISABLE_RUNTIME_DEPENDENCY_INSTALLATION"] = "1"
     subprocess.run(cmd, check=True, env=env)
 
 
@@ -144,6 +161,8 @@ def main() -> None:
 
     flwr_bin = find_flwr_executable()
     results_dir = Path("results") / args.task_mode
+
+    configure_simulation(flwr_bin, args.num_clients)
 
     for name, part_type, alpha, strategy, mu in experiments:
         out_csv = results_dir / f"{name}.csv"

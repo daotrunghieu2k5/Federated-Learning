@@ -7,3 +7,21 @@ data/raw/
 data/processed/
 results/
 analysis_out/
+
+# IDE & OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Python cache & packaging
+.pytest_cache/
+.mypy_cache/
+*.egg-info/
+build/
+dist/
+
+# Logs & models
+*.log
+*.pt
+*.pth

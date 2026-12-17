@@ -55,24 +55,28 @@ python prepare_data.py --source synthetic --task-mode multiclass --synthetic-sam
 
 ## 3. Chạy Flower
 
-Chạy một cấu hình mặc định:
+Với Flower 1.46.0, kết nối SuperLink local được gọi là `local`. Kiểm tra connection bằng `flwr config list`, sau đó đặt số Client ảo của Simulation Runtime:
 
 ```powershell
-flwr run . local-simulation
+flwr federation simulation-config --num-supernodes=10
+flwr run . local
 ```
 
 Ví dụ FedProx Non-IID:
 
 ```powershell
-flwr run . local-simulation --run-config 'task-mode="multiclass" partition-type="dirichlet" alpha=0.1 strategy="fedprox" proximal-mu=0.1 num-server-rounds=30 metrics-output="results/custom.csv"'
+flwr federation simulation-config --num-supernodes=10
+flwr run . local --run-config 'task-mode="multiclass" partition-type="dirichlet" alpha=0.1 strategy="fedprox" proximal-mu=0.1 num-server-rounds=30 metrics-output="results/custom.csv"'
 ```
+
+`--num-supernodes` là số Client ảo của Simulation Runtime; nên đặt bằng số Client được dùng trong cấu hình thí nghiệm.
 
 ## 4. Chạy ma trận thực nghiệm
 
-Chạy nhanh các cấu hình đại diện:
+Chạy nhanh các cấu hình đại diện (mặc định 10 Client ảo, 2 vòng trong ví dụ):
 
 ```powershell
-python run_experiments.py --task-mode multiclass --rounds 10 --quick
+python run_experiments.py --task-mode multiclass --rounds 2 --num-clients 10 --quick
 ```
 
 Chạy toàn bộ cấu hình:
@@ -80,6 +84,8 @@ Chạy toàn bộ cấu hình:
 ```powershell
 python run_experiments.py --task-mode multiclass --rounds 30
 ```
+
+`run_experiments.py` tự dùng kết nối `local` và truyền `options.num-supernodes` từ `--num-clients`. Các dependency được ghim trong `requirements.txt`; cài thêm `tabulate` là cần thiết cho `DataFrame.to_markdown` trong `analyze_results.py`.
 
 Vẽ biểu đồ:
 
