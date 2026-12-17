@@ -1,6 +1,7 @@
 """Flower ServerApp cho hệ thống phát hiện xâm nhập (IDS) với FedAvg & FedProx."""
 
 import csv
+import random
 from pathlib import Path
 
 import torch
@@ -32,6 +33,18 @@ def fit_metrics_average(metrics: list[tuple[int, Metrics]]) -> Metrics:
     return {
         "train_loss": sum(n * float(m.get("train_loss", 0.0)) for n, m in metrics) / total
     }
+
+
+def make_fit_config_fn(seed: int, num_clients: int, fraction: float):
+    """Chọn client tham gia theo seed (xác định) và gửi danh sách qua config."""
+    m = max(1, int(round(num_clients * fraction)))
+
+    def fit_config(server_round: int) -> dict:
+        rng = random.Random(seed * 1_000_003 + server_round)
+        chosen = sorted(rng.sample(range(num_clients), m))
+        return {"server_round": server_round,
+                "active_partitions": ",".join(map(str, chosen))}
+    return fit_config
 
 
 def make_evaluate_fn(
@@ -125,9 +138,10 @@ def server_fn(context: Context):
     evaluate_fn = make_evaluate_fn(task_mode, data_dir, metrics_output, num_rounds)
 
     common_kwargs = dict(
-        fraction_fit=fraction_fit,
+        fraction_fit=1.0,
+        on_fit_config_fn=make_fit_config_fn(seed, min_available_clients, fraction_fit),
         fraction_evaluate=fraction_evaluate,
-        min_fit_clients=max(1, int(min_available_clients * fraction_fit)),
+        min_fit_clients=min_available_clients,
         min_evaluate_clients=max(1, int(min_available_clients * fraction_evaluate)),
         min_available_clients=min_available_clients,
         initial_parameters=init_params,
