@@ -46,8 +46,10 @@ def run_single(
     batch_size: int,
     num_clients: int,
     out_csv: Path,
-) -> None:
+) -> bool:
     out_csv.parent.mkdir(parents=True, exist_ok=True)
+    if out_csv.exists():
+        out_csv.unlink()
     run_cfg = (
         f'num-server-rounds={rounds} '
         f'local-epochs={local_epochs} '
@@ -78,6 +80,10 @@ def run_single(
     env["PATH"] = py_dir + os.pathsep + env.get("PATH", "")
     env["FLWR_DISABLE_RUNTIME_DEPENDENCY_INSTALLATION"] = "1"
     subprocess.run(cmd, check=True, env=env)
+    complete, detail = validate_metrics_csv(out_csv, rounds)
+    if not complete:
+        print(f"CẢNH BÁO: kịch bản {name} INCOMPLETE ({detail}).")
+    return complete
 
 
 def configure_simulation(flwr_bin: str, num_clients: int) -> None:
@@ -96,12 +102,53 @@ def configure_simulation(flwr_bin: str, num_clients: int) -> None:
     subprocess.run(cmd, check=True, env=env)
 
 
-def summarize_results(results_dir: Path, experiments: list[tuple]) -> None:
+def validate_metrics_csv(csv_path: Path, expected_rounds: int) -> tuple[bool, str]:
+    """Kiểm tra CSV có đủ đúng các round 0..expected_rounds hay không."""
+    if not csv_path.exists():
+        return False, "không tìm thấy CSV"
+    try:
+        df = pd.read_csv(csv_path)
+        rounds = pd.to_numeric(df["round"], errors="raise").astype(int)
+    except (KeyError, ValueError, TypeError, pd.errors.ParserError) as exc:
+        return False, f"CSV không hợp lệ: {exc}"
+
+    required = set(range(expected_rounds + 1))
+    actual = set(rounds.tolist())
+    if len(rounds) != len(actual) or actual != required:
+        missing = sorted(required - actual)
+        extra = sorted(actual - required)
+        return False, f"rounds hiện có={sorted(actual)}, thiếu={missing}, thừa={extra}"
+    return True, "đủ round 0.." + str(expected_rounds)
+
+
+def summarize_results(
+    results_dir: Path,
+    experiments: list[tuple],
+    rounds: int | None = None,
+    statuses: dict[str, bool] | None = None,
+) -> None:
     """Tổng hợp bảng kết quả cuối cùng ra summary.csv."""
     rows = []
     for name, part_type, alpha, strategy, mu in experiments:
         csv_path = results_dir / f"{name}.csv"
-        if not csv_path.exists():
+        complete = statuses.get(name, True) if statuses is not None else True
+        if rounds is not None and complete:
+            complete, _ = validate_metrics_csv(csv_path, rounds)
+        if not complete or not csv_path.exists():
+            rows.append({
+                "experiment": name,
+                "partition": part_type if part_type == "iid" else f"dirichlet(alpha={alpha})",
+                "strategy": strategy.upper(),
+                "proximal_mu": mu,
+                "status": "INCOMPLETE",
+                "final_round": None,
+                "final_loss": None,
+                "accuracy": None,
+                "precision": None,
+                "recall": None,
+                "f1": None,
+                "rounds_to_95pct_best": None,
+            })
             continue
         df = pd.read_csv(csv_path)
         if df.empty:
@@ -117,6 +164,7 @@ def summarize_results(results_dir: Path, experiments: list[tuple]) -> None:
             "partition": part_type if part_type == "iid" else f"dirichlet(alpha={alpha})",
             "strategy": strategy.upper(),
             "proximal_mu": mu,
+            "status": "COMPLETE",
             "final_round": int(final["round"]),
             "final_loss": round(float(final["loss"]), 4),
             "accuracy": round(float(final["accuracy"]), 4),
@@ -164,25 +212,30 @@ def main() -> None:
 
     configure_simulation(flwr_bin, args.num_clients)
 
+    statuses = {}
     for name, part_type, alpha, strategy, mu in experiments:
         out_csv = results_dir / f"{name}.csv"
-        run_single(
-            flwr_bin=flwr_bin,
-            name=name,
-            task_mode=args.task_mode,
-            partition_type=part_type,
-            alpha=alpha,
-            strategy=strategy,
-            mu=mu,
-            rounds=args.rounds,
-            local_epochs=args.local_epochs,
-            lr=args.lr,
-            batch_size=args.batch_size,
-            num_clients=args.num_clients,
-            out_csv=out_csv,
-        )
+        try:
+            statuses[name] = run_single(
+                flwr_bin=flwr_bin,
+                name=name,
+                task_mode=args.task_mode,
+                partition_type=part_type,
+                alpha=alpha,
+                strategy=strategy,
+                mu=mu,
+                rounds=args.rounds,
+                local_epochs=args.local_epochs,
+                lr=args.lr,
+                batch_size=args.batch_size,
+                num_clients=args.num_clients,
+                out_csv=out_csv,
+            )
+        except subprocess.CalledProcessError as exc:
+            statuses[name] = False
+            print(f"CẢNH BÁO: kịch bản {name} INCOMPLETE (lệnh thoát {exc.returncode}).")
 
-    summarize_results(results_dir, experiments)
+    summarize_results(results_dir, experiments, rounds=args.rounds, statuses=statuses)
 
 
 if __name__ == "__main__":

@@ -94,7 +94,9 @@ def dirichlet_partition(
     labels = np.asarray(labels)
     classes = np.unique(labels)
 
-    for _ in range(100):
+    max_attempts = 1000
+    min_count_seen = 0
+    for _ in range(max_attempts):
         client_indices = [[] for _ in range(num_clients)]
         for label in classes:
             indices = np.where(labels == label)[0]
@@ -103,16 +105,16 @@ def dirichlet_partition(
             cuts = (np.cumsum(proportions) * len(indices)).astype(int)[:-1]
             for client_id, part in enumerate(np.split(indices, cuts)):
                 client_indices[client_id].extend(part.tolist())
-        if min(map(len, client_indices)) >= min_samples_per_client:
-            break
+        min_count_seen = min(map(len, client_indices))
+        if min_count_seen >= min_samples_per_client:
+            return [np.asarray(part, dtype=np.int64) for part in client_indices]
 
-    # Mỗi mẫu được gán đúng một lần; kiểm tra để tránh Client rỗng.
-    if any(len(part) == 0 for part in client_indices):
-        raise ValueError(
-            "Có Client không nhận được mẫu dữ liệu. Hãy tăng alpha, giảm số Client "
-            "hoặc tăng số mẫu huấn luyện."
-        )
-    return [np.asarray(part, dtype=np.int64) for part in client_indices]
+    raise ValueError(
+        "Không thể tạo Dirichlet partition đạt min_samples_per_client="
+        f"{min_samples_per_client} sau {max_attempts} lần thử "
+        f"(alpha={alpha}, num_clients={num_clients}, "
+        f"min_count_lần_cuối={min_count_seen})."
+    )
 
 
 def train_local(
