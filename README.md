@@ -112,6 +112,16 @@ python analyze_results.py --results results/binary --out analysis_out
 
 Mặc định baseline chạy `rounds * local-epochs = 30 * 3` epoch. Có thể đổi bằng `--epochs`. Centralized dùng toàn bộ train set; local-only dùng đúng partition từ `data.py` và ghi thêm `local_only_clients.csv` (chi tiết từng client), `centralized_history.csv` và `local_only_history.csv` để theo dõi từng epoch. Hai file `centralized.csv` và `local_only.csv` giữ schema metric của CSV Flower để `analyze_results.py` tạo bảng có hàng Centralized và Local-only.
 
+Xuất phân bố nhãn theo client cho các biểu đồ Non-IID:
+
+```powershell
+python export_partitions.py --task-mode binary --partition-type iid
+python export_partitions.py --task-mode binary --partition-type dirichlet --alpha 0.5
+python export_partitions.py --task-mode binary --partition-type dirichlet --alpha 0.1
+```
+
+Các lệnh tạo `partition_iid.csv`, `partition_a0.5.csv` và `partition_a0.1.csv`. Khi chạy Flower, vòng cuối cũng tạo `perclass_<tên-kịch-bản>.csv` để `analyze_results.py` tổng hợp recall từng lớp.
+
 ## 5. Cấu hình mô hình chuẩn
 
 - Input dimension: đọc từ `meta.json` sau tiền xử lý.

@@ -274,6 +274,32 @@ def compute_metrics(
 
 
 @torch.no_grad()
+def test_per_class(
+    model: nn.Module,
+    loader: torch.utils.data.DataLoader,
+    device: torch.device,
+    n_classes: int,
+) -> tuple[np.ndarray, np.ndarray]:
+    """Trả về recall từng lớp và confusion matrix trên toàn bộ `loader`."""
+    model.to(device).eval()
+    targets, predictions = [], []
+    for features, labels in loader:
+        logits = model(features.to(device))
+        predictions.append(logits.argmax(dim=1).cpu().numpy())
+        targets.append(labels.cpu().numpy())
+    if not targets:
+        raise ValueError("DataLoader đánh giá không có dữ liệu.")
+    y_true = np.concatenate(targets)
+    y_pred = np.concatenate(predictions)
+    cm = confusion_matrix(y_true, y_pred, labels=list(range(n_classes)))
+    recalls = np.zeros(n_classes, dtype=float)
+    for class_id in range(n_classes):
+        support = cm[class_id, :].sum()
+        recalls[class_id] = cm[class_id, class_id] / support if support else 0.0
+    return recalls, cm
+
+
+@torch.no_grad()
 def test(
     model: nn.Module,
     loader: torch.utils.data.DataLoader,

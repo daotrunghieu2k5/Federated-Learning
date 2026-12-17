@@ -87,6 +87,20 @@ def load_client_data(
     return trainloader, valloader, int(meta["in_dim"]), int(meta["n_classes"])
 
 
+def get_partition_indices(
+    task_mode: str = "binary",
+    num_partitions: int = 10,
+    partition_type: str = "iid",
+    alpha: float = 0.5,
+    seed: int = 42,
+    data_dir: str = "data/processed",
+) -> tuple[np.ndarray, ...]:
+    """Trả về index partition đúng với pipeline mà Client Flower sử dụng."""
+    return _compute_partitions(
+        task_mode, data_dir, num_partitions, partition_type, float(alpha), seed
+    )
+
+
 def load_central_test_data(
     task_mode: str = "binary",
     batch_size: int = 256,

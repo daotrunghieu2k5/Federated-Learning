@@ -10,23 +10,24 @@ Người thực hiện: Nguyễn Ngọc Hà
 
 Cách dùng:
     python analyze_results.py --results results --out analysis_out \
-           --clients-per-round 5 --param-bytes 73992
+           --clients-per-round 5
 
 Quy ước tên file trong thư mục --results
-  centralized.csv                 1 dòng : accuracy,precision,recall,f1
-  local_only.csv                  mỗi client 1 dòng : client,accuracy,precision,recall,f1
-  <algo>_<partition>.csv          mỗi vòng 1 dòng   : round,loss,accuracy,precision,recall,f1[,time_s]
+  centralized.csv                 1 dòng : round,loss,accuracy,precision,recall,f1,macro_f1,fpr,...
+  local_only.csv                  mỗi client 1 dòng : cùng schema metric như centralized.csv
+  <algo>_<partition>.csv          mỗi vòng 1 dòng   : round,loss,accuracy,precision,recall,f1,macro_f1,fpr,...
         algo      : fedavg | fedprox_mu0.01 | fedprox_mu0.1 | fedprox_mu1.0 (hoặc mu khác)
         partition : iid | a0.5 | a0.1   (a = tham số alpha của phân phối Dirichlet)
   perclass_<algo>_<partition>.csv (tuỳ chọn) : class,precision,recall,f1,support
   partition_<partition>.csv       (tuỳ chọn) : client,class,count  (số mẫu mỗi lớp tại mỗi client)
                                    -> tính mức lệch Jensen–Shannon và vẽ heatmap phân bố nhãn (mục 3.3a)
-Các chỉ số precision/recall/f1 là macro-average, đo trên tập kiểm thử chung sau mỗi vòng.
+Ở binary, precision/recall/f1 là của lớp dương ATTACK; `macro_f1` là F1 macro và `fpr` là FPR. Ở multiclass, các chỉ số precision/recall/f1 là macro-average. Tất cả được đo trên tập kiểm thử chung sau mỗi vòng.
 """
 from __future__ import annotations
 
 import argparse
 import glob
+import json
 import os
 import re
 from typing import Dict, Optional
@@ -42,8 +43,40 @@ plt.rcParams.update({"font.family": ["Liberation Serif", "DejaVu Serif"], "font.
 
 PART_ORDER = ["iid", "a0.5", "a0.1"]
 PART_LABEL = {"iid": "IID", "a0.5": "Non-IID (α = 0.5)", "a0.1": "Non-IID (α = 0.1)"}
-METRICS = ["accuracy", "precision", "recall", "f1"]
-METRIC_LABEL = {"accuracy": "Accuracy", "precision": "Precision", "recall": "Recall", "f1": "F1-score"}
+METRICS = ["accuracy", "precision", "recall", "f1", "macro_f1", "fpr"]
+METRIC_LABEL = {
+    "accuracy": "Accuracy",
+    "precision": "Precision (ATTACK)",
+    "recall": "Recall (ATTACK)",
+    "f1": "F1-score (ATTACK)",
+    "macro_f1": "Macro-F1",
+    "fpr": "FPR",
+}
+
+
+def format_mu(mu: float | str) -> str:
+    """Chuẩn hóa μ theo tên file, luôn giữ `.0` cho giá trị nguyên."""
+    value = float(mu)
+    text = format(value, ".12g")
+    return text if "." in text else f"{text}.0"
+
+
+def fedprox_key(mu: float | str) -> str:
+    return f"fedprox_mu{format_mu(mu)}"
+
+
+def parameter_bytes_from_meta(data_dir: str, task_mode: str) -> int:
+    path = os.path.join(data_dir, task_mode, "meta.json")
+    if not os.path.exists(path):
+        raise FileNotFoundError(
+            f"Không tìm thấy {path}; cần meta.json để tính --param-bytes. "
+            "Dùng --param-bytes để ghi đè nếu cần."
+        )
+    with open(path, encoding="utf-8") as f:
+        meta = json.load(f)
+    in_dim, n_classes = int(meta["in_dim"]), int(meta["n_classes"])
+    params = in_dim * 128 + 128 + 128 * 64 + 64 + 64 * n_classes + n_classes
+    return params * 4
 
 
 # ----------------------------------------------------------------------------- đọc dữ liệu
@@ -53,7 +86,10 @@ def load_runs(results_dir: str) -> Dict[tuple, pd.DataFrame]:
         name = os.path.basename(path)[:-4]
         m = re.fullmatch(r"(fedavg|fedprox_mu[0-9.]+)_(iid|a[0-9.]+)", name)
         if m:
-            runs[(m.group(1), m.group(2))] = pd.read_csv(path).sort_values("round")
+            algorithm = m.group(1)
+            if algorithm != "fedavg":
+                algorithm = fedprox_key(algorithm.split("mu", 1)[1])
+            runs[(algorithm, m.group(2))] = pd.read_csv(path).sort_values("round")
     return runs
 
 
@@ -74,21 +110,24 @@ def best_prox(runs, part: str, k: int = 5) -> Optional[str]:
 # ----------------------------------------------------------------------------- chỉ số hội tụ
 def convergence_stats(df: pd.DataFrame, f1_ref: float, comm_per_round: float,
                       k_final: int = 5, k_std: int = 10) -> dict:
-    f1 = df["f1"].to_numpy()
+    measured = df[df["round"] > 0]
+    if measured.empty:
+        measured = df
+    f1 = measured["f1"].to_numpy()
     out = {
         "final_f1": f1[-k_final:].mean(),
         "best_f1": f1.max(),
-        "best_round": int(df["round"].iloc[f1.argmax()]),
+        "best_round": int(measured["round"].iloc[f1.argmax()]),
         "std_last": f1[-k_std:].std(ddof=0),
         "oscillation": np.abs(np.diff(f1)).mean() if len(f1) > 1 else np.nan,
     }
     for tau in (0.90, 0.95):
         hit = np.where(f1 >= tau * f1_ref)[0]
-        r = int(df["round"].iloc[hit[0]]) if len(hit) else None
+        r = int(measured["round"].iloc[hit[0]]) if len(hit) else None
         out[f"R_{int(tau * 100)}"] = r
         out[f"MB_{int(tau * 100)}"] = (r * comm_per_round / 1e6) if r is not None else None
     if "time_s" in df.columns:
-        out["time_per_round_s"] = df["time_s"].mean()
+        out["time_per_round_s"] = measured["time_s"].mean()
     return out
 
 
@@ -125,7 +164,7 @@ def fig_iid_vs_noniid(runs, parts, outdir, k=5):
         ax.bar(np.arange(len(parts)) + i * w, vals, w, label=algo_label(a))
     ax.set_xticks(np.arange(len(parts)) + w * (len(algos) - 1) / 2)
     ax.set_xticklabels([PART_LABEL.get(p, p) for p in parts])
-    ax.set_ylabel("F1-score (macro)"); ax.legend(fontsize=9)
+    ax.set_ylabel(METRIC_LABEL["f1"]); ax.legend(fontsize=9)
     fig.tight_layout()
     p = os.path.join(outdir, "fig_iid_vs_noniid.png")
     fig.savefig(p, dpi=200); plt.close(fig)
@@ -138,12 +177,12 @@ def fig_mu_sensitivity(runs, parts, outdir, k=5):
         return None
     fig, ax = plt.subplots(figsize=(6.5, 4))
     for part in parts:
-        ys = [runs[(f"fedprox_mu{m:g}", part)]["f1"].tail(k).mean()
-              if (f"fedprox_mu{m:g}", part) in runs else np.nan for m in mus]
+        ys = [runs[(fedprox_key(m), part)]["f1"].tail(k).mean()
+              if (fedprox_key(m), part) in runs else np.nan for m in mus]
         ax.plot(mus, ys, marker="o", label=PART_LABEL.get(part, part))
         if ("fedavg", part) in runs:
             ax.axhline(runs[("fedavg", part)]["f1"].tail(k).mean(), ls=":", lw=1, color=ax.lines[-1].get_color())
-    ax.set_xscale("log"); ax.set_xlabel("Hệ số proximal μ"); ax.set_ylabel("F1-score (macro)")
+    ax.set_xscale("log"); ax.set_xlabel("Hệ số proximal μ"); ax.set_ylabel(METRIC_LABEL["f1"])
     ax.legend(fontsize=9)
     fig.tight_layout()
     p = os.path.join(outdir, "fig_mu_sensitivity.png")
@@ -194,8 +233,10 @@ def main():
     ap.add_argument("--results", default="results")
     ap.add_argument("--out", default="analysis_out")
     ap.add_argument("--clients-per-round", type=int, default=5, help="K·C: số client mỗi vòng (10 × 50%% = 5)")
-    ap.add_argument("--param-bytes", type=int, default=73992,
-                    help="kích thước tham số mô hình (byte); d=78, C=2: 18 498 × 4 = 73 992")
+    ap.add_argument("--task-mode", choices=["binary", "multiclass"], default="binary")
+    ap.add_argument("--data-dir", default="data/processed")
+    ap.add_argument("--param-bytes", type=int, default=None,
+                    help="ghi đè kích thước tham số (byte); mặc định tính từ meta.json")
     ap.add_argument("--k-final", type=int, default=5, help="số vòng cuối dùng để lấy trung bình")
     args = ap.parse_args()
     os.makedirs(args.out, exist_ok=True)
@@ -205,12 +246,19 @@ def main():
         raise SystemExit(f"Không tìm thấy file <algo>_<partition>.csv trong {args.results}")
     parts = [p for p in PART_ORDER if any(pp == p for (_, pp) in runs)] + \
             sorted({p for (_, p) in runs if p not in PART_ORDER})
-    comm = 2 * args.clients_per_round * args.param_bytes   # tải xuống + tải lên mỗi vòng
+    param_bytes = (args.param_bytes if args.param_bytes is not None
+                   else parameter_bytes_from_meta(args.data_dir, args.task_mode))
+    print(f"Kích thước mô hình dùng cho communication: {param_bytes} byte")
+    comm = 2 * args.clients_per_round * param_bytes   # tải xuống + tải lên mỗi vòng
 
-    cen = pd.read_csv(os.path.join(args.results, "centralized.csv")) \
-        if os.path.exists(os.path.join(args.results, "centralized.csv")) else None
-    loc = pd.read_csv(os.path.join(args.results, "local_only.csv")) \
-        if os.path.exists(os.path.join(args.results, "local_only.csv")) else None
+    cen_path = os.path.join(args.results, "centralized.csv")
+    loc_path = os.path.join(args.results, "local_only.csv")
+    cen = pd.read_csv(cen_path) if os.path.exists(cen_path) else None
+    loc = pd.read_csv(loc_path) if os.path.exists(loc_path) else None
+    if cen is None:
+        print("CẢNH BÁO: thiếu centralized.csv; tiếp tục không có baseline Centralized.")
+    if loc is None:
+        print("CẢNH BÁO: thiếu local_only.csv; tiếp tục không có baseline Local-only.")
     f1_ref = float(cen["f1"].iloc[0]) if cen is not None else max(r["f1"].max() for r in runs.values())
 
     # ---- Bảng 3.4.1: chỉ số cuối cùng của mọi phương pháp
@@ -281,13 +329,21 @@ def main():
             d = d[["class", "recall"]].rename(columns={"recall": key})
             merged = d if merged is None else merged.merge(d, on="class", how="outer")
         merged.to_csv(os.path.join(args.out, "table_perclass_recall.csv"), index=False, encoding="utf-8-sig")
+    else:
+        print("CẢNH BÁO: không có perclass_*.csv; bỏ qua bảng recall theo lớp.")
+    if not glob.glob(os.path.join(args.results, "partition_*.csv")):
+        print("CẢNH BÁO: không có partition_*.csv; bỏ qua thống kê/phân bố nhãn theo client.")
 
     # ---- Xuất Markdown tổng hợp
     with open(os.path.join(args.out, "tables.md"), "w", encoding="utf-8") as f:
         for title, t in [("Bảng 3.4.1 - Chỉ số đánh giá", t341), ("Bảng 3.4.2 - Hội tụ", t342),
                          ("Bảng 3.3 - IID vs Non-IID", t33), ("FedProx so với FedAvg", t_gain)]:
             f.write(f"\n### {title}\n\n")
-            f.write(t.to_markdown(index=False, floatfmt=".4f") if hasattr(t, "to_markdown") else t.to_string(index=False))
+            try:
+                f.write(t.to_markdown(index=False, floatfmt=".4f"))
+            except ImportError:
+                print("CẢNH BÁO: thiếu package 'tabulate'; tables.md dùng dạng text thay thế.")
+                f.write(t.to_string(index=False))
             f.write("\n")
 
     # ---- Hình
