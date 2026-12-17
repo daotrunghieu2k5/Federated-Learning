@@ -12,7 +12,7 @@ from torch.utils.data import DataLoader, TensorDataset
 from task import dirichlet_partition, iid_partition
 
 
-def get_data_metadata(task_mode: str = "multiclass", data_dir: str = "data/processed") -> dict:
+def get_data_metadata(task_mode: str = "binary", data_dir: str = "data/processed") -> dict:
     """Đọc metadata (in_dim, n_classes, class_names) của tập dữ liệu đã tiền xử lý."""
     meta_path = Path(data_dir) / task_mode / "meta.json"
     if not meta_path.exists():
@@ -44,7 +44,7 @@ def _compute_partitions(
 ) -> tuple[np.ndarray, ...]:
     _, y_train, _, _, _ = _load_arrays(task_mode, data_dir)
     if partition_type == "iid":
-        parts = iid_partition(len(y_train), num_partitions, seed=seed)
+        parts = iid_partition(len(y_train), num_partitions, seed=seed, labels=y_train)
     elif partition_type == "dirichlet":
         parts = dirichlet_partition(y_train, num_partitions, alpha=alpha, seed=seed)
     else:
@@ -55,7 +55,7 @@ def _compute_partitions(
 def load_client_data(
     partition_id: int,
     num_partitions: int,
-    task_mode: str = "multiclass",
+    task_mode: str = "binary",
     partition_type: str = "iid",
     alpha: float = 0.5,
     batch_size: int = 64,
@@ -88,7 +88,7 @@ def load_client_data(
 
 
 def load_central_test_data(
-    task_mode: str = "multiclass",
+    task_mode: str = "binary",
     batch_size: int = 256,
     data_dir: str = "data/processed",
 ) -> tuple[DataLoader, int, int]:

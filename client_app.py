@@ -49,7 +49,7 @@ def client_fn(context: Context):
     epochs = int(cfg.get("local-epochs", 3))
     lr = float(cfg.get("learning-rate", 0.01))
     batch_size = int(cfg.get("batch-size", 64))
-    task_mode = str(cfg.get("task-mode", "multiclass"))
+    task_mode = str(cfg.get("task-mode", "binary"))
     partition_type = str(cfg.get("partition-type", "iid"))
     alpha = float(cfg.get("alpha", 0.5))
     seed = int(cfg.get("seed", 42))

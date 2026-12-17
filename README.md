@@ -42,16 +42,24 @@ Nếu Flower simulation yêu cầu Ray, cài theo dependency `flwr[simulation]` 
 Đặt các CSV CIC-IDS2017 vào `data/raw/`, sau đó chạy:
 
 ```powershell
-python prepare_data.py --source local --input-dir data/raw --task-mode both --max-samples 100000
+python prepare_data.py --source local --input-dir data/raw --task-mode binary
 ```
 
 Để kiểm tra nhanh pipeline, có thể tạo dữ liệu synthetic:
 
 ```powershell
-python prepare_data.py --source synthetic --task-mode multiclass --synthetic-samples 30000
+python prepare_data.py --source synthetic --task-mode binary --synthetic-samples 30000
 ```
 
 **Lưu ý:** kết quả synthetic chỉ dùng kiểm tra kỹ thuật, không dùng làm kết quả thực nghiệm chính thức trong báo cáo CIC-IDS2017.
+
+Pipeline tiền xử lý thực hiện theo đúng thứ tự báo cáo: chuẩn hóa nhãn Web Attack, bỏ cột trùng/cột hằng trên toàn bộ dữ liệu, loại dòng Inf/NaN, loại dòng trùng rồi mới mã hóa nhãn và chia train/test. `--max-samples` mặc định không lấy mẫu; chỉ dùng tùy chọn này để chạy thử nhanh. Sau khi xử lý dữ liệu thật, kiểm tra đối chiếu bằng:
+
+```powershell
+python verify_preprocess.py --processed-dir data/processed/binary
+```
+
+Công cụ sẽ in PASS/FAIL riêng cho từng con số và không tự điều chỉnh dữ liệu. Nếu bước loại trùng FAIL, có thể thử thủ công hai biến thể cần ghi nhận riêng: loại trùng trước khi bỏ cột, hoặc phân tầng theo nhãn đa lớp.
 
 ## 3. Chạy Flower
 
@@ -66,7 +74,7 @@ Ví dụ FedProx Non-IID:
 
 ```powershell
 flwr federation simulation-config --num-supernodes=10
-flwr run . local --run-config 'task-mode="multiclass" partition-type="dirichlet" alpha=0.1 strategy="fedprox" proximal-mu=0.1 num-server-rounds=30 metrics-output="results/custom.csv"'
+flwr run . local --run-config 'task-mode="binary" partition-type="dirichlet" alpha=0.1 strategy="fedprox" proximal-mu=0.1 num-server-rounds=30 metrics-output="results/custom.csv"'
 ```
 
 `--num-supernodes` là số Client ảo của Simulation Runtime; nên đặt bằng số Client được dùng trong cấu hình thí nghiệm.
@@ -76,13 +84,13 @@ flwr run . local --run-config 'task-mode="multiclass" partition-type="dirichlet"
 Chạy nhanh các cấu hình đại diện (mặc định 10 Client ảo, 2 vòng trong ví dụ):
 
 ```powershell
-python run_experiments.py --task-mode multiclass --rounds 2 --num-clients 10 --quick
+python run_experiments.py --task-mode binary --rounds 2 --num-clients 10 --quick
 ```
 
 Chạy toàn bộ cấu hình:
 
 ```powershell
-python run_experiments.py --task-mode multiclass --rounds 30
+python run_experiments.py --task-mode binary --rounds 30
 ```
 
 `run_experiments.py` tự dùng kết nối `local` và truyền `options.num-supernodes` từ `--num-clients`. Các dependency được ghim trong `requirements.txt`; cài thêm `tabulate` là cần thiết cho `DataFrame.to_markdown` trong `analyze_results.py`.
@@ -90,7 +98,7 @@ python run_experiments.py --task-mode multiclass --rounds 30
 Vẽ biểu đồ:
 
 ```powershell
-python plot_results.py --task-mode multiclass
+python plot_results.py --task-mode binary
 ```
 
 CSV nằm trong `results/<task-mode>/`. Chỉ chạy `analyze_results.py` khi đã chuẩn bị các CSV theo quy ước tên/định dạng mô tả ở đầu file; công cụ này không tự huấn luyện mô hình.

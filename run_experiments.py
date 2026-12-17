@@ -183,7 +183,7 @@ def summarize_results(
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Chạy hàng loạt thực nghiệm FL (FedAvg vs FedProx).")
-    parser.add_argument("--task-mode", choices=["binary", "multiclass"], default="multiclass")
+    parser.add_argument("--task-mode", choices=["binary", "multiclass"], default="binary")
     parser.add_argument("--rounds", type=int, default=30)
     parser.add_argument("--local-epochs", type=int, default=3)
     parser.add_argument("--lr", type=float, default=0.01)

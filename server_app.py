@@ -82,7 +82,7 @@ def server_fn(context: Context):
     min_available_clients = int(cfg.get("min-available-clients", 10))
     strategy_name = str(cfg.get("strategy", "fedavg")).lower()
     proximal_mu = float(cfg.get("proximal-mu", 0.0))
-    task_mode = str(cfg.get("task-mode", "multiclass"))
+    task_mode = str(cfg.get("task-mode", "binary"))
     data_dir = str(cfg.get("data-dir", "data/processed"))
     metrics_output = str(cfg.get("metrics-output", "")).strip() or None
 

@@ -2,6 +2,7 @@
 
 import argparse
 import json
+import re
 from pathlib import Path
 
 import numpy as np
@@ -10,15 +11,15 @@ from sklearn.datasets import make_classification
 from sklearn.model_selection import train_test_split
 from sklearn.preprocessing import LabelEncoder, StandardScaler
 
-# Các cột định danh dễ gây rò rỉ thông tin (data leakage) trong CIC-IDS2017
-IDENTIFIER_COLUMNS = {
-    "flow id",
-    "source ip",
-    "src ip",
-    "destination ip",
-    "dst ip",
-    "timestamp",
-    "simillarhttp",
+EXPECTED_CONSTANT_COLUMNS = {
+    "Bwd PSH Flags",
+    "Bwd URG Flags",
+    "Fwd Avg Bytes/Bulk",
+    "Fwd Avg Packets/Bulk",
+    "Fwd Avg Bulk Rate",
+    "Bwd Avg Bytes/Bulk",
+    "Bwd Avg Packets/Bulk",
+    "Bwd Avg Bulk Rate",
 }
 
 SYNTHETIC_CLASSES = [
@@ -32,8 +33,16 @@ SYNTHETIC_CLASSES = [
 ]
 
 
-def clean_cicids_dataframe(df: pd.DataFrame) -> tuple[pd.DataFrame, pd.Series]:
-    """Làm sạch DataFrame CIC-IDS2017: chuẩn hóa tên cột, bỏ NaN/Inf và cột định danh."""
+def normalize_label(label: str) -> str:
+    """Chuẩn hóa dấu phân cách lạ trong nhãn Web Attack."""
+    label = str(label).strip()
+    return re.sub(r"^Web Attack[ \t]*[^\x00-\x7f]+[ \t]*", "Web Attack - ", label)
+
+
+def preprocess_cicids_dataframe(
+    df: pd.DataFrame,
+) -> tuple[pd.DataFrame, pd.Series, dict]:
+    """Thực hiện đúng thứ tự tiền xử lý mô tả trong báo cáo mục 2.2.2."""
     df = df.copy()
     df.columns = [c.strip() for c in df.columns]
 
@@ -41,25 +50,67 @@ def clean_cicids_dataframe(df: pd.DataFrame) -> tuple[pd.DataFrame, pd.Series]:
     if label_col is None:
         raise ValueError("Không tìm thấy cột 'Label' trong dữ liệu.")
 
-    # Loại bỏ các cột định danh (IP, Flow ID, Timestamp...)
-    drop_cols = [c for c in df.columns if c.lower() in IDENTIFIER_COLUMNS]
-    if drop_cols:
-        df = df.drop(columns=drop_cols)
+    y_raw = df[label_col].map(normalize_label)
+    X_df = df.drop(columns=[label_col]).apply(pd.to_numeric, errors="coerce")
 
-    y_raw = df[label_col].astype(str).str.strip()
-    X_df = df.drop(columns=[label_col])
+    # Phát hiện trên toàn bộ dữ liệu trước khi có bước lấy mẫu.
+    constant_columns = [
+        column for column in X_df.columns
+        if X_df[column].nunique(dropna=True) <= 1
+    ]
+    dropped_columns = []
+    if "Fwd Header Length.1" in X_df.columns:
+        dropped_columns.append("Fwd Header Length.1")
+    dropped_columns.extend(
+        column for column in constant_columns if column not in dropped_columns
+    )
+    detected_constants = set(constant_columns) - {"Fwd Header Length.1"}
+    if detected_constants != EXPECTED_CONSTANT_COLUMNS:
+        print(
+            "CẢNH BÁO: cột hằng phát hiện khác báo cáo. "
+            f"Phát hiện={sorted(detected_constants)}, "
+            f"kỳ vọng={sorted(EXPECTED_CONSTANT_COLUMNS)}"
+        )
+    if dropped_columns:
+        print(f"Cột đã bỏ: {dropped_columns}")
+        X_df = X_df.drop(columns=dropped_columns)
 
-    # Ép kiểu số và thay +/-inf bằng NaN để loại bỏ đồng nhất
-    X_df = X_df.apply(pd.to_numeric, errors="coerce")
+    inf_cells = int(np.isinf(X_df.to_numpy(dtype=np.float64)).sum())
+    nan_cells = int(X_df.isna().to_numpy().sum())
     X_df = X_df.replace([np.inf, -np.inf], np.nan)
-
     valid_mask = ~X_df.isna().any(axis=1) & y_raw.notna() & (y_raw != "")
+    invalid_rows = int((~valid_mask).sum())
     X_df = X_df.loc[valid_mask].reset_index(drop=True)
     y_raw = y_raw.loc[valid_mask].reset_index(drop=True)
+
+    combined = X_df.copy()
+    combined["Label"] = y_raw.to_numpy()
+    duplicate_mask = combined.duplicated(keep="first")
+    duplicate_rows = int(duplicate_mask.sum())
+    combined = combined.loc[~duplicate_mask].reset_index(drop=True)
+    y_raw = combined.pop("Label")
+    X_df = combined
+
+    report = {
+        "raw_rows": int(len(df)),
+        "dropped_columns": dropped_columns,
+        "detected_constant_columns": sorted(detected_constants),
+        "inf_cells": inf_cells,
+        "nan_cells": nan_cells,
+        "invalid_rows_removed": invalid_rows,
+        "duplicate_rows_removed": duplicate_rows,
+        "clean_rows": int(len(X_df)),
+    }
+    return X_df, y_raw, report
+
+
+def clean_cicids_dataframe(df: pd.DataFrame) -> tuple[pd.DataFrame, pd.Series]:
+    """Tương thích API cũ, trả về dữ liệu sau toàn bộ bước làm sạch."""
+    X_df, y_raw, _ = preprocess_cicids_dataframe(df)
     return X_df, y_raw
 
 
-def load_raw_csvs(input_dir: Path, max_samples: int | None = None, seed: int = 42) -> tuple[pd.DataFrame, pd.Series]:
+def load_raw_csvs_with_report(input_dir: Path, seed: int = 42) -> tuple[pd.DataFrame, pd.Series, dict]:
     """Đọc toàn bộ file CSV trong thư mục raw và gộp lại."""
     csv_files = sorted(input_dir.glob("*.csv"))
     if not csv_files:
@@ -76,16 +127,17 @@ def load_raw_csvs(input_dir: Path, max_samples: int | None = None, seed: int = 4
         frames.append(df)
 
     full_df = pd.concat(frames, ignore_index=True)
-    X_df, y_raw = clean_cicids_dataframe(full_df)
+    return preprocess_cicids_dataframe(full_df)
 
+
+def load_raw_csvs(input_dir: Path, max_samples: int | None = None, seed: int = 42) -> tuple[pd.DataFrame, pd.Series]:
+    """Tương thích API cũ; `max_samples` lấy mẫu sau khi làm sạch đầy đủ."""
+    X_df, y_raw, _ = load_raw_csvs_with_report(input_dir, seed=seed)
     if max_samples is not None and len(X_df) > max_samples:
         X_df, _, y_raw, _ = train_test_split(
             X_df, y_raw, train_size=max_samples, stratify=y_raw, random_state=seed
         )
-        X_df = X_df.reset_index(drop=True)
-        y_raw = y_raw.reset_index(drop=True)
-
-    return X_df, y_raw
+    return X_df.reset_index(drop=True), y_raw.reset_index(drop=True)
 
 
 def generate_synthetic_cicids(
@@ -119,6 +171,7 @@ def encode_and_save(
     output_root: Path,
     test_size: float = 0.2,
     seed: int = 42,
+    preprocess_report: dict | None = None,
 ) -> None:
     """Mã hóa nhãn, chia train/test, chuẩn hóa StandardScaler và lưu ra đĩa."""
     if task_mode == "binary":
@@ -160,6 +213,28 @@ def encode_and_save(
         "n_test": int(len(X_test)),
     }
     (out_dir / "meta.json").write_text(json.dumps(meta, indent=2, ensure_ascii=False), encoding="utf-8")
+    report = dict(preprocess_report or {})
+    report.update({
+        "task_mode": task_mode,
+        "clean_rows": int(len(X_df)),
+        "n_features": int(X_train.shape[1]),
+        "label_counts": {
+            class_names[int(k)]: int(v) for k, v in zip(*np.unique(y, return_counts=True))
+        },
+        "train_rows": int(len(X_train)),
+        "test_rows": int(len(X_test)),
+        "train_label_counts": {
+            class_names[int(k)]: int(v)
+            for k, v in zip(*np.unique(y_train, return_counts=True))
+        },
+        "test_label_counts": {
+            class_names[int(k)]: int(v)
+            for k, v in zip(*np.unique(y_test, return_counts=True))
+        },
+    })
+    (out_dir / "preprocess_report.json").write_text(
+        json.dumps(report, indent=2, ensure_ascii=False), encoding="utf-8"
+    )
     print(f"[{task_mode}] Đã lưu dữ liệu vào {out_dir}: {meta['n_train']} train, {meta['n_test']} test, {meta['in_dim']} features, {meta['n_classes']} classes.")
 
 
@@ -173,21 +248,34 @@ def main() -> None:
     )
     parser.add_argument("--input-dir", type=Path, default=Path("data/raw"), help="Thư mục chứa các file CSV CIC-IDS2017.")
     parser.add_argument("--output-dir", type=Path, default=Path("data/processed"), help="Thư mục lưu dữ liệu đã tiền xử lý.")
-    parser.add_argument("--task-mode", choices=["binary", "multiclass", "both"], default="both")
-    parser.add_argument("--max-samples", type=int, default=100000, help="Số mẫu tối đa giữ lại (lấy mẫu phân tầng).")
+    parser.add_argument("--task-mode", choices=["binary", "multiclass", "both"], default="binary")
+    parser.add_argument("--max-samples", type=int, default=None, help="Số mẫu tối đa giữ lại sau làm sạch (chạy thử nhanh).")
     parser.add_argument("--synthetic-samples", type=int, default=30000, help="Số mẫu khi dùng --source synthetic.")
     parser.add_argument("--seed", type=int, default=42)
     args = parser.parse_args()
 
     if args.source == "local":
-        X_df, y_raw = load_raw_csvs(args.input_dir, max_samples=args.max_samples, seed=args.seed)
+        X_df, y_raw, preprocess_report = load_raw_csvs_with_report(args.input_dir, seed=args.seed)
     else:
         print(f"Đang tạo dữ liệu mô phỏng ({args.synthetic_samples} mẫu, 78 đặc trưng)...")
-        X_df, y_raw = generate_synthetic_cicids(n_samples=args.synthetic_samples, seed=args.seed)
+        raw_X, raw_y = generate_synthetic_cicids(n_samples=args.synthetic_samples, seed=args.seed)
+        raw_df = raw_X.copy()
+        raw_df["Label"] = raw_y.to_numpy()
+        X_df, y_raw, preprocess_report = preprocess_cicids_dataframe(raw_df)
+
+    if args.max_samples is not None and len(X_df) > args.max_samples:
+        X_df, _, y_raw, _ = train_test_split(
+            X_df, y_raw, train_size=args.max_samples, stratify=y_raw, random_state=args.seed
+        )
+        X_df = X_df.reset_index(drop=True)
+        y_raw = y_raw.reset_index(drop=True)
 
     modes = ["binary", "multiclass"] if args.task_mode == "both" else [args.task_mode]
     for mode in modes:
-        encode_and_save(X_df, y_raw, mode, args.output_dir, seed=args.seed)
+        encode_and_save(
+            X_df, y_raw, mode, args.output_dir, seed=args.seed,
+            preprocess_report=preprocess_report,
+        )
 
 
 if __name__ == "__main__":

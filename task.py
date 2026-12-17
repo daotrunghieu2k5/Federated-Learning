@@ -10,6 +10,7 @@ import numpy as np
 import torch
 import torch.nn as nn
 from sklearn.metrics import accuracy_score, precision_recall_fscore_support
+from sklearn.model_selection import StratifiedKFold
 
 
 HIDDEN = (128, 64)
@@ -72,7 +73,26 @@ def set_weights(model: nn.Module, params: list[np.ndarray]) -> None:
     model.load_state_dict(state, strict=True)
 
 
-def iid_partition(num_samples: int, num_clients: int, seed: int = 42) -> list[np.ndarray]:
+def iid_partition(
+    num_samples: int,
+    num_clients: int,
+    seed: int = 42,
+    labels: np.ndarray | None = None,
+) -> list[np.ndarray]:
+    """Chia IID; có labels thì giữ phân phối nhãn bằng StratifiedKFold."""
+    if labels is not None:
+        labels = np.asarray(labels)
+        if len(labels) != num_samples:
+            raise ValueError("labels phải có đúng num_samples phần tử")
+        splitter = StratifiedKFold(
+            n_splits=num_clients, shuffle=True, random_state=seed
+        )
+        dummy_x = np.zeros(num_samples, dtype=np.uint8)
+        return [
+            np.asarray(test_indices, dtype=np.int64)
+            for _, test_indices in splitter.split(dummy_x, labels)
+        ]
+
     rng = np.random.default_rng(seed)
     indices = np.arange(num_samples)
     rng.shuffle(indices)
