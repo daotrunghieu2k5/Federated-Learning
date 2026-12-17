@@ -3,7 +3,7 @@ name = "ids-federated-learning"
 version = "0.1.0"
 description = "Federated Learning IDS (CIC-IDS2017) with Flower: FedAvg & FedProx"
 license = "MIT"
-requires-python = ">=3.10"
+requires-python = ">=3.11"
 
 [tool.flwr.app]
 publisher = "cuoiki-anm"

@@ -28,10 +28,10 @@ Bộ mã nguồn tích hợp từ hai Repository, dùng Flower + PyTorch để m
 
 ## 1. Môi trường
 
-Khuyến nghị Python 3.10 hoặc 3.11. Trên Windows PowerShell:
+Khuyến nghị Python 3.12. Trên Windows PowerShell:
 
 ```powershell
-py -3.11 -m venv .venv
+py -3.12 -m venv .venv
 .\.venv\Scripts\Activate.ps1
 python -m pip install --upgrade pip
 pip install -r requirements.txt
