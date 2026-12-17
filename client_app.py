@@ -8,16 +8,22 @@ from task import IDSNet, get_weights, set_seed, set_weights, test, train_local
 
 
 class IDSClient(NumPyClient):
-    def __init__(self, model, trainloader, valloader, local_epochs, lr):
+    def __init__(self, model, trainloader, valloader, local_epochs, lr, partition_id=0, seed=42):
         self.model = model
         self.trainloader = trainloader
         self.valloader = valloader
         self.local_epochs = local_epochs
         self.lr = lr
+        self.partition_id = partition_id
+        self.seed = seed
         self.device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
     def fit(self, parameters, config):
         # parameters là w_t nhận từ Server ở đầu vòng liên kết.
+        active = config.get("active_partitions")
+        if active is not None and self.partition_id not in {int(x) for x in str(active).split(",")}:
+            return parameters, 0, {"train_loss": 0.0}   # không được chọn ở vòng này
+        set_seed(self.seed + 10_007 * int(config.get("server_round", 0)) + self.partition_id)
         set_weights(self.model, parameters)
         mu = float(config.get("proximal_mu", 0.0))
         loss = train_local(
@@ -67,7 +73,7 @@ def client_fn(context: Context):
         data_dir=data_dir,
     )
     model = IDSNet(in_dim, n_classes)
-    return IDSClient(model, trainloader, valloader, epochs, lr).to_client()
+    return IDSClient(model, trainloader, valloader, epochs, lr, partition_id, seed).to_client()
 
 
 app = ClientApp(client_fn=client_fn)
