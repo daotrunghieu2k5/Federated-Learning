@@ -1,0 +1,52 @@
+[project]
+name = "ids-federated-learning"
+version = "0.1.0"
+description = "Federated Learning IDS (CIC-IDS2017) with Flower: FedAvg & FedProx"
+license = "MIT"
+requires-python = ">=3.10"
+
+[tool.flwr.app]
+publisher = "cuoiki-anm"
+
+[tool.flwr.app.components]
+serverapp = "server_app:app"
+clientapp = "client_app:app"
+
+[tool.flwr.app.config]
+num-server-rounds = 30
+local-epochs = 3
+learning-rate = 0.01
+batch-size = 64
+fraction-fit = 0.5
+fraction-evaluate = 1.0
+min-available-clients = 10
+task-mode = "multiclass"
+partition-type = "iid"
+alpha = 0.5
+strategy = "fedavg"
+proximal-mu = 0.0
+seed = 42
+data-dir = "data/processed"
+metrics-output = "results/default_run.csv"
+
+
+#######################################################################
+# CONFIGURATION MIGRATION NOTICE:
+#
+# What was previously called "federation config" for SuperLink
+# connections in pyproject.toml has been renamed and moved.
+#
+# These settings are now **SuperLink connection configuration**
+# and are defined in the Flower configuration file.
+#
+# The entries below are commented out intentionally and are kept
+# only as a migration reference.
+#
+# Docs: https://flower.ai/docs/framework/ref-flower-configuration.html
+#######################################################################
+
+# [tool.flwr.federations]
+# default = "local-simulation"
+
+# [tool.flwr.federations.local-simulation]
+# options.num-supernodes = 10

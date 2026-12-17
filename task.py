@@ -1,0 +1,225 @@
+"""Mô hình MLP IDS và huấn luyện cục bộ dùng chung cho Flower Client.
+
+Mục 2.3: MLP, thiết kế/huấn luyện, huấn luyện cục bộ.
+Mục 2.4: các hàm chuyển tham số và proximal loss được Client dùng trong Flower.
+"""
+from collections import OrderedDict
+from typing import Sequence
+
+import numpy as np
+import torch
+import torch.nn as nn
+from sklearn.metrics import accuracy_score, precision_recall_fscore_support
+
+
+HIDDEN = (128, 64)
+DROPOUT = 0.2
+
+
+class MLP(nn.Module):
+    """MLP hai lớp ẩn: d -> 128 -> 64 -> C; đầu ra là logits."""
+    def __init__(
+        self,
+        in_dim: int,
+        n_classes: int,
+        hidden: Sequence[int] = HIDDEN,
+        dropout: float = DROPOUT,
+    ):
+        super().__init__()
+        layers = []
+        prev = in_dim
+        for width in hidden:
+            layers.extend([
+                nn.Linear(prev, width),
+                nn.ReLU(),
+                nn.Dropout(dropout),
+            ])
+            prev = width
+        layers.append(nn.Linear(prev, n_classes))
+        self.net = nn.Sequential(*layers)
+        self.apply(self._init_weights)
+
+    @staticmethod
+    def _init_weights(module: nn.Module) -> None:
+        if isinstance(module, nn.Linear):
+            nn.init.kaiming_normal_(module.weight, nonlinearity="relu")
+            nn.init.zeros_(module.bias)
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        return self.net(x)
+
+
+# Giữ tên IDSNet để tương thích với các module Flower trong dự án nền.
+IDSNet = MLP
+
+
+def get_weights(model: nn.Module) -> list[np.ndarray]:
+    """Đưa state_dict về list NumPy theo thứ tự Flower yêu cầu."""
+    return [value.detach().cpu().numpy().copy()
+            for value in model.state_dict().values()]
+
+
+def set_weights(model: nn.Module, params: list[np.ndarray]) -> None:
+    """Nạp tham số nhận từ Flower vào mô hình."""
+    keys = list(model.state_dict().keys())
+    if len(keys) != len(params):
+        raise ValueError(
+            f"Số tensor tham số không khớp: model={len(keys)}, received={len(params)}"
+        )
+    state = OrderedDict(
+        (key, torch.as_tensor(value)) for key, value in zip(keys, params)
+    )
+    model.load_state_dict(state, strict=True)
+
+
+def iid_partition(num_samples: int, num_clients: int, seed: int = 42) -> list[np.ndarray]:
+    rng = np.random.default_rng(seed)
+    indices = np.arange(num_samples)
+    rng.shuffle(indices)
+    return [np.asarray(part, dtype=np.int64)
+            for part in np.array_split(indices, num_clients)]
+
+
+def dirichlet_partition(
+    labels: np.ndarray,
+    num_clients: int,
+    alpha: float,
+    seed: int = 42,
+    min_samples_per_client: int = 10,
+) -> list[np.ndarray]:
+    """Chia Non-IID theo Dirichlet trên phân phối nhãn."""
+    if num_clients < 1 or alpha <= 0:
+        raise ValueError("num_clients phải >= 1 và alpha phải > 0")
+    rng = np.random.default_rng(seed)
+    labels = np.asarray(labels)
+    classes = np.unique(labels)
+
+    for _ in range(100):
+        client_indices = [[] for _ in range(num_clients)]
+        for label in classes:
+            indices = np.where(labels == label)[0]
+            rng.shuffle(indices)
+            proportions = rng.dirichlet(alpha * np.ones(num_clients))
+            cuts = (np.cumsum(proportions) * len(indices)).astype(int)[:-1]
+            for client_id, part in enumerate(np.split(indices, cuts)):
+                client_indices[client_id].extend(part.tolist())
+        if min(map(len, client_indices)) >= min_samples_per_client:
+            break
+
+    # Mỗi mẫu được gán đúng một lần; kiểm tra để tránh Client rỗng.
+    if any(len(part) == 0 for part in client_indices):
+        raise ValueError(
+            "Có Client không nhận được mẫu dữ liệu. Hãy tăng alpha, giảm số Client "
+            "hoặc tăng số mẫu huấn luyện."
+        )
+    return [np.asarray(part, dtype=np.int64) for part in client_indices]
+
+
+def train_local(
+    model: nn.Module,
+    loader: torch.utils.data.DataLoader,
+    epochs: int,
+    lr: float,
+    device: torch.device,
+    global_params: list[np.ndarray] | None = None,
+    mu: float = 0.0,
+) -> float:
+    """Huấn luyện cục bộ; mu=0 là CE (FedAvg), mu>0 thêm proximal term (FedProx).
+
+    global_params phải là tham số toàn cục nhận từ Server ở đầu vòng hiện tại.
+    """
+    if epochs < 1 or lr <= 0 or mu < 0:
+        raise ValueError("epochs phải >=1, learning rate >0 và mu >=0")
+
+    model.to(device).train()
+    criterion = nn.CrossEntropyLoss()
+    optimizer = torch.optim.SGD(model.parameters(), lr=lr)  # Không dùng Momentum.
+
+    use_prox = mu > 0.0 and global_params is not None
+    if use_prox:
+        reference = [
+            torch.as_tensor(value, device=device, dtype=parameter.dtype).detach().clone()
+            for value, parameter in zip(global_params, model.parameters())
+        ]
+        if len(reference) != len(list(model.parameters())):
+            raise ValueError("Tham số toàn cục không khớp kiến trúc MLP.")
+
+    epoch_loss = 0.0
+    for _ in range(epochs):
+        total_loss, total_items = 0.0, 0
+        for features, labels in loader:
+            features = features.to(device)
+            labels = labels.to(device)
+            optimizer.zero_grad()
+            loss = criterion(model(features), labels)
+
+            if use_prox:
+                proximal = sum(
+                    torch.sum((parameter - reference_parameter) ** 2)
+                    for parameter, reference_parameter
+                    in zip(model.parameters(), reference)
+                )
+                loss = loss + (mu / 2.0) * proximal
+
+            loss.backward()
+            optimizer.step()
+            total_loss += float(loss.detach().item()) * len(labels)
+            total_items += len(labels)
+        epoch_loss = total_loss / max(total_items, 1)
+
+    return epoch_loss
+
+
+def train(
+    model: nn.Module,
+    loader: torch.utils.data.DataLoader,
+    epochs: int,
+    lr: float,
+    device: torch.device,
+    proximal_mu: float = 0.0,
+) -> float:
+    """Wrapper tương thích với cách gọi cũ; chụp w_t trước khi cập nhật."""
+    initial_global = get_weights(model) if proximal_mu > 0 else None
+    return train_local(
+        model, loader, epochs, lr, device,
+        global_params=initial_global, mu=proximal_mu
+    )
+
+
+@torch.no_grad()
+def test(
+    model: nn.Module,
+    loader: torch.utils.data.DataLoader,
+    device: torch.device,
+) -> tuple[float, dict[str, float]]:
+    """Đánh giá Loss, Accuracy, Precision, Recall, F1 theo Macro-average."""
+    model.to(device).eval()
+    criterion = nn.CrossEntropyLoss(reduction="sum")
+    total_loss = 0.0
+    predictions, targets = [], []
+
+    for features, labels in loader:
+        features, labels = features.to(device), labels.to(device)
+        logits = model(features)
+        total_loss += criterion(logits, labels).item()
+        predictions.append(logits.argmax(dim=1).cpu().numpy())
+        targets.append(labels.cpu().numpy())
+
+    if not targets:
+        raise ValueError("DataLoader đánh giá không có dữ liệu.")
+    y_true = np.concatenate(targets)
+    y_pred = np.concatenate(predictions)
+    precision, recall, f1, _ = precision_recall_fscore_support(
+        y_true, y_pred, average="macro", zero_division=0
+    )
+    return total_loss / len(y_true), {
+        "accuracy": float(accuracy_score(y_true, y_pred)),
+        "precision": float(precision),
+        "recall": float(recall),
+        "f1": float(f1),
+    }
+
+
+# Tên hàm cũ của Dự án 2, để các đoạn mã ngoài dự án có thể import lại.
+get_parameters = get_weights
+set_parameters = set_weights

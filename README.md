@@ -1,0 +1,114 @@
+# Federated Learning for Intrusion Detection System (IDS)
+
+Bộ mã nguồn tích hợp từ hai Repository, dùng Flower + PyTorch để mô phỏng IDS với MLP, FedAvg và FedProx trên CIC-IDS2017.
+
+## Liên kết nội dung báo cáo
+
+- **2.3.1 MLP:** `task.py` – kiến trúc `MLP`, hai lớp ẩn 128/64, ReLU, Dropout 0.2.
+- **2.3.2 Thiết kế/Huấn luyện:** `task.py` – CrossEntropyLoss, SGD không Momentum, hàm `train_local`.
+- **2.3.3 Huấn luyện cục bộ:** `task.py` – `train_local`; được Flower Client gọi trong `client_app.py`.
+- **2.4.1 Môi trường:** `requirements.txt`, `pyproject.toml`.
+- **2.4.2 Flower Server/Client:** `server_app.py`, `client_app.py`, `data.py`.
+- **2.4.3 FedAvg:** `server_app.py` chọn `FedAvg`; Client trả tham số và số mẫu để Server tổng hợp.
+- **2.4.4 FedProx:** `server_app.py` chọn `FedProx`; Client nhận `proximal_mu` và thêm proximal term trong `task.py`.
+
+## Cấu trúc
+
+- `task.py`: MLP chuẩn, chuyển tham số, chia IID/Non-IID, huấn luyện cục bộ, đánh giá.
+- `client_app.py`: Flower ClientApp.
+- `server_app.py`: Flower ServerApp, FedAvg/FedProx và đánh giá global test set.
+- `data.py`: tải mảng đã tiền xử lý và chia dữ liệu cho Client.
+- `prepare_data.py`: đọc CIC-IDS2017 CSV, làm sạch, chia train/test, chuẩn hóa.
+- `run_experiments.py`: chạy ma trận thí nghiệm.
+- `plot_results.py`: vẽ biểu đồ kết quả.
+- `analyze_results.py`: tạo bảng/biểu đồ tổng hợp bổ sung theo định dạng CSV được hỗ trợ.
+- `ids_mlp.py`: lớp tương thích tên cũ; triển khai chuẩn nằm trong `task.py`.
+
+## 1. Môi trường
+
+Khuyến nghị Python 3.10 hoặc 3.11. Trên Windows PowerShell:
+
+```powershell
+py -3.11 -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install --upgrade pip
+pip install -r requirements.txt
+```
+
+Nếu Flower simulation yêu cầu Ray, cài theo dependency `flwr[simulation]` trong requirements.
+
+## 2. Chuẩn bị dữ liệu
+
+Đặt các CSV CIC-IDS2017 vào `data/raw/`, sau đó chạy:
+
+```powershell
+python prepare_data.py --source local --input-dir data/raw --task-mode both --max-samples 100000
+```
+
+Để kiểm tra nhanh pipeline, có thể tạo dữ liệu synthetic:
+
+```powershell
+python prepare_data.py --source synthetic --task-mode multiclass --synthetic-samples 30000
+```
+
+**Lưu ý:** kết quả synthetic chỉ dùng kiểm tra kỹ thuật, không dùng làm kết quả thực nghiệm chính thức trong báo cáo CIC-IDS2017.
+
+## 3. Chạy Flower
+
+Chạy một cấu hình mặc định:
+
+```powershell
+flwr run . local-simulation
+```
+
+Ví dụ FedProx Non-IID:
+
+```powershell
+flwr run . local-simulation --run-config 'task-mode="multiclass" partition-type="dirichlet" alpha=0.1 strategy="fedprox" proximal-mu=0.1 num-server-rounds=30 metrics-output="results/custom.csv"'
+```
+
+## 4. Chạy ma trận thực nghiệm
+
+Chạy nhanh các cấu hình đại diện:
+
+```powershell
+python run_experiments.py --task-mode multiclass --rounds 10 --quick
+```
+
+Chạy toàn bộ cấu hình:
+
+```powershell
+python run_experiments.py --task-mode multiclass --rounds 30
+```
+
+Vẽ biểu đồ:
+
+```powershell
+python plot_results.py --task-mode multiclass
+```
+
+CSV nằm trong `results/<task-mode>/`. Chỉ chạy `analyze_results.py` khi đã chuẩn bị các CSV theo quy ước tên/định dạng mô tả ở đầu file; công cụ này không tự huấn luyện mô hình.
+
+## 5. Cấu hình mô hình chuẩn
+
+- Input dimension: đọc từ `meta.json` sau tiền xử lý.
+- Hidden layers: 128 và 64.
+- Activation: ReLU.
+- Dropout: 0.2 sau mỗi lớp ẩn.
+- Output: số lớp của bài toán.
+- Loss: CrossEntropyLoss.
+- Optimizer: SGD, không Momentum.
+- Local epochs: 3 (mặc định).
+- Learning rate: 0.01 (mặc định).
+- Batch size: 64 (mặc định).
+- Seed: 42 (mặc định trong cấu hình chạy).
+
+Các tham số có thể thay đổi qua cấu hình Flower; khi thay đổi cần cập nhật báo cáo để phản ánh đúng thí nghiệm.
+
+## 6. Chỉ số đánh giá
+
+`task.py` và `server_app.py` tính Precision, Recall và F1 theo **Macro-average**, cùng Accuracy và Loss trên tập kiểm thử chung. Không trộn Macro-average với Weighted-average khi lập bảng báo cáo.
+
+## 7. Giới hạn và kiểm chứng
+
+Bộ mã nguồn này là bản tích hợp ở mức mã nguồn. Cần cài dependencies, chuẩn bị dữ liệu CIC-IDS2017 và chạy thực nghiệm trên máy mục tiêu để xác nhận tương thích phiên bản Flower, thời gian chạy và kết quả số. Không có kết quả thực nghiệm nào được giả định hoặc tạo sẵn.
