@@ -119,13 +119,13 @@ def convergence_stats(df: pd.DataFrame, f1_ref: float, comm_per_round: float,
         "best_f1": f1.max(),
         "best_round": int(measured["round"].iloc[f1.argmax()]),
         "std_last": f1[-k_std:].std(ddof=0),
-        "oscillation": np.abs(np.diff(f1)).mean() if len(f1) > 1 else np.nan,
+        "oscillation": float(np.abs(np.diff(f1)).mean()) if len(f1) > 1 else 0.0,
     }
     for tau in (0.90, 0.95):
         hit = np.where(f1 >= tau * f1_ref)[0]
-        r = int(measured["round"].iloc[hit[0]]) if len(hit) else None
+        r = int(measured["round"].iloc[hit[0]]) if len(hit) else ""
         out[f"R_{int(tau * 100)}"] = r
-        out[f"MB_{int(tau * 100)}"] = (r * comm_per_round / 1e6) if r is not None else None
+        out[f"MB_{int(tau * 100)}"] = (r * comm_per_round / 1e6) if r != "" else ""
     if "time_s" in df.columns:
         out["time_per_round_s"] = measured["time_s"].mean()
     return out
@@ -339,6 +339,7 @@ def main():
         for title, t in [("Bảng 3.4.1 - Chỉ số đánh giá", t341), ("Bảng 3.4.2 - Hội tụ", t342),
                          ("Bảng 3.3 - IID vs Non-IID", t33), ("FedProx so với FedAvg", t_gain)]:
             f.write(f"\n### {title}\n\n")
+            t = t.replace({np.nan: ""})
             try:
                 f.write(t.to_markdown(index=False, floatfmt=".4f"))
             except ImportError:

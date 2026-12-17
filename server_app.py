@@ -9,7 +9,7 @@ from flwr.server import ServerApp, ServerAppComponents, ServerConfig
 from flwr.server.strategy import FedAvg, FedProx
 
 from data import get_data_metadata, load_central_test_data
-from task import IDSNet, get_weights, set_weights, test, test_per_class
+from task import IDSNet, get_weights, set_seed, set_weights, test, test_per_class
 
 
 def weighted_average(metrics: list[tuple[int, Metrics]]) -> Metrics:
@@ -112,9 +112,11 @@ def server_fn(context: Context):
     min_available_clients = int(cfg.get("min-available-clients", 10))
     strategy_name = str(cfg.get("strategy", "fedavg")).lower()
     proximal_mu = float(cfg.get("proximal-mu", 0.0))
+    seed = int(cfg.get("seed", 42))
     task_mode = str(cfg.get("task-mode", "binary"))
     data_dir = str(cfg.get("data-dir", "data/processed"))
     metrics_output = str(cfg.get("metrics-output", "")).strip() or None
+    set_seed(seed)
 
     meta = get_data_metadata(task_mode=task_mode, data_dir=data_dir)
     in_dim, n_classes = int(meta["in_dim"]), int(meta["n_classes"])

@@ -19,6 +19,8 @@ Bộ mã nguồn tích hợp từ hai Repository, dùng Flower + PyTorch để m
 - `server_app.py`: Flower ServerApp, FedAvg/FedProx và đánh giá global test set.
 - `data.py`: tải mảng đã tiền xử lý và chia dữ liệu cho Client.
 - `prepare_data.py`: đọc CIC-IDS2017 CSV, làm sạch, chia train/test, chuẩn hóa.
+- `run_baselines.py`: baseline Centralized và Local-only dùng cùng MLP, optimizer, seed và metric với FL.
+- `export_partitions.py`: xuất phân bố nhãn theo client cho analyze/biểu đồ.
 - `run_experiments.py`: chạy ma trận thí nghiệm.
 - `plot_results.py`: vẽ biểu đồ kết quả.
 - `analyze_results.py`: tạo bảng/biểu đồ tổng hợp bổ sung theo định dạng CSV được hỗ trợ.
@@ -45,10 +47,10 @@ Nếu Flower simulation yêu cầu Ray, cài theo dependency `flwr[simulation]` 
 python prepare_data.py --source local --input-dir data/raw --task-mode binary
 ```
 
-Để kiểm tra nhanh pipeline, có thể tạo dữ liệu synthetic:
+Để kiểm tra nhanh pipeline, có thể tạo dữ liệu synthetic cho cả hai chế độ:
 
 ```powershell
-python prepare_data.py --source synthetic --task-mode binary --synthetic-samples 30000
+python prepare_data.py --source synthetic --task-mode both --synthetic-samples 30000
 ```
 
 **Lưu ý:** kết quả synthetic chỉ dùng kiểm tra kỹ thuật, không dùng làm kết quả thực nghiệm chính thức trong báo cáo CIC-IDS2017.
@@ -87,6 +89,12 @@ Chạy nhanh các cấu hình đại diện (mặc định 10 Client ảo, 2 vò
 python run_experiments.py --task-mode binary --rounds 2 --num-clients 10 --quick
 ```
 
+Khi dữ liệu nằm ngoài `data/processed`, truyền rõ thư mục dữ liệu:
+
+```powershell
+python run_experiments.py --task-mode binary --data-dir data/processed --rounds 2 --quick
+```
+
 Chạy toàn bộ cấu hình:
 
 ```powershell
@@ -106,7 +114,7 @@ CSV nằm trong `results/<task-mode>/`. Chỉ chạy `analyze_results.py` khi đ
 Baseline dùng chung `MLP`, `train_local`, `test` và seed với Flower:
 
 ```powershell
-python run_baselines.py --task-mode binary --partition-type iid --epochs 2
+python run_baselines.py --task-mode binary --data-dir data/processed --partition-type iid --epochs 2
 python analyze_results.py --results results/binary --out analysis_out
 ```
 
@@ -136,6 +144,8 @@ Các lệnh tạo `partition_iid.csv`, `partition_a0.5.csv` và `partition_a0.1.
 - Batch size: 64 (mặc định).
 - Seed: 42 (mặc định trong cấu hình chạy).
 
+`--seed` cố định cách khởi tạo MLP, thứ tự xáo trộn batch và partition dữ liệu; dùng cùng seed, dữ liệu, cấu hình và phiên bản dependency để tái lập CSV. Đổi seed là một thí nghiệm khác, không phải cách tạo thêm kết quả cho cùng một cấu hình.
+
 Các tham số có thể thay đổi qua cấu hình Flower; khi thay đổi cần cập nhật báo cáo để phản ánh đúng thí nghiệm.
 
 ## 6. Chỉ số đánh giá
@@ -144,6 +154,19 @@ Các tham số có thể thay đổi qua cấu hình Flower; khi thay đổi c�
 
 `run_experiments.py --list` liệt kê 15 cấu hình (FedAvg trên IID/a0.5/a0.1 và FedProx với μ = 0.001, 0.01, 0.1, 1.0 trên ba phân phối). Có thể chạy tiếp sau gián đoạn bằng `--skip-existing`, hoặc giới hạn bằng `--only name1,name2`.
 
-## 7. Giới hạn và kiểm chứng
+## 8. Ánh xạ mã nguồn với các mục báo cáo
 
-Bộ mã nguồn này là bản tích hợp ở mức mã nguồn. Cần cài dependencies, chuẩn bị dữ liệu CIC-IDS2017 và chạy thực nghiệm trên máy mục tiêu để xác nhận tương thích phiên bản Flower, thời gian chạy và kết quả số. Không có kết quả thực nghiệm nào được giả định hoặc tạo sẵn.
+- **2.2 Tiền xử lý:** `prepare_data.py`, `verify_preprocess.py`, `preprocess_report.json`; thứ tự làm sạch, loại cột, loại Inf/NaN, loại trùng, mã hóa nhãn và StandardScaler.
+- **2.3 Mô hình và huấn luyện:** `task.py` (`MLP`, `train_local`, `compute_metrics`); kiến trúc, loss, optimizer và siêu tham số chuẩn.
+- **2.4 Federated Learning:** `data.py`, `client_app.py`, `server_app.py`, `pyproject.toml`; IID/Dirichlet, Flower, FedAvg và FedProx.
+- **2.5 Chỉ số:** `task.py:test`, `task.py:test_per_class`, CSV metrics và `perclass_*.csv`; binary dùng ATTACK là lớp dương, multiclass dùng macro.
+- **3.1 Dữ liệu/thực nghiệm:** `prepare_data.py`, `export_partitions.py`, các file `partition_*.csv` và cấu hình trong `run_experiments.py`.
+- **3.2 Kết quả FL:** `run_experiments.py`, `results/<task-mode>/*.csv`, `summary.csv`; chỉ dùng kết quả sau khi chạy thực nghiệm.
+- **3.3 Phân bố và recall theo lớp:** `partition_*.csv`, `perclass_*.csv`, `analyze_results.py`.
+- **3.4 Tổng hợp/hội tụ:** `analyze_results.py`, `table_3_4_1_metrics.csv`, `table_3_4_2_convergence.csv` và các hình PNG.
+
+## 9. Giới hạn và kiểm chứng
+
+Bộ mã nguồn chỉ xác nhận pipeline kỹ thuật trên synthetic khi chưa có CIC-IDS2017 thật. Chưa thể xác minh số dòng sau tiền xử lý, phân bố lớp thật, mức mất cân bằng, recall từng loại tấn công, thời gian chạy, mức sử dụng tài nguyên, độ hội tụ và các kết luận so sánh FedAvg/FedProx cho dữ liệu CIC-IDS2017. Không có kết quả thực nghiệm thật nào được giả định hoặc tạo sẵn.
+
+Giới hạn còn lại: chưa đánh giá độ ổn định qua nhiều seed trên dữ liệu thật; Flower/Ray trên Windows có thể không bảo đảm CSV FL giống byte-level giữa hai lần chạy do lịch đăng ký/chọn client; cảnh báo font hoặc Ray shutdown có thể xuất hiện dù pipeline hoàn tất.

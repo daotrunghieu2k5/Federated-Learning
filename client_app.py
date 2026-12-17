@@ -4,7 +4,7 @@ from flwr.client import ClientApp, NumPyClient
 from flwr.common import Context
 
 from data import load_client_data
-from task import IDSNet, get_weights, set_weights, test, train_local
+from task import IDSNet, get_weights, set_seed, set_weights, test, train_local
 
 
 class IDSClient(NumPyClient):
@@ -54,6 +54,7 @@ def client_fn(context: Context):
     alpha = float(cfg.get("alpha", 0.5))
     seed = int(cfg.get("seed", 42))
     data_dir = str(cfg.get("data-dir", "data/processed"))
+    set_seed(seed + partition_id)
 
     trainloader, valloader, in_dim, n_classes = load_client_data(
         partition_id=partition_id,

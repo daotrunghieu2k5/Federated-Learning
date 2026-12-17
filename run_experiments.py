@@ -68,6 +68,8 @@ def run_single(
     lr: float,
     batch_size: int,
     num_clients: int,
+    data_dir: str,
+    seed: int,
     out_csv: Path,
 ) -> bool:
     out_csv.parent.mkdir(parents=True, exist_ok=True)
@@ -79,11 +81,13 @@ def run_single(
         f'learning-rate={lr} '
         f'batch-size={batch_size} '
         f'min-available-clients={num_clients} '
+        f'seed={seed} '
         f'task-mode="{task_mode}" '
         f'partition-type="{partition_type}" '
         f'alpha={alpha} '
         f'strategy="{strategy}" '
         f'proximal-mu={mu} '
+        f'data-dir="{Path(data_dir).as_posix()}" '
         f'metrics-output="{out_csv.as_posix()}"'
     )
 
@@ -217,6 +221,8 @@ def main() -> None:
     parser.add_argument("--lr", type=float, default=0.01)
     parser.add_argument("--batch-size", type=int, default=64)
     parser.add_argument("--num-clients", type=int, default=10)
+    parser.add_argument("--data-dir", default="data/processed")
+    parser.add_argument("--seed", type=int, default=42)
     parser.add_argument(
         "--quick",
         action="store_true",
@@ -248,7 +254,7 @@ def main() -> None:
         experiments = [e for e in experiments if e[0] in requested]
 
     flwr_bin = find_flwr_executable()
-    results_dir = Path("results") / args.task_mode
+    results_dir = (Path("results") / args.task_mode).resolve()
 
     statuses = {}
     pending = []
@@ -283,6 +289,8 @@ def main() -> None:
                 lr=args.lr,
                 batch_size=args.batch_size,
                 num_clients=args.num_clients,
+                data_dir=args.data_dir,
+                seed=args.seed,
                 out_csv=out_csv,
             )
         except subprocess.CalledProcessError as exc:
