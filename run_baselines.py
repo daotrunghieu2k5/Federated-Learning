@@ -18,6 +18,10 @@ CSV_COLUMNS = [
 ]
 
 
+def partition_name(partition_type: str, alpha: float) -> str:
+    return "iid" if partition_type == "iid" else f"a{alpha:g}"
+
+
 def metrics_row(round_id: int, loss: float, metrics: dict) -> dict:
     """Chuẩn hóa một dòng theo đúng schema CSV của server Flower."""
     return {
@@ -45,11 +49,11 @@ def run_centralized(args, testloader, in_dim: int, n_classes: int) -> None:
         history.append(metrics_row(epoch, loss, metrics))
 
     # analyze_results.py định nghĩa centralized.csv là một dòng tổng kết.
-    write_csv(args.output_dir / "centralized.csv", [history[-1]])
-    write_csv(args.output_dir / "centralized_history.csv", history)
+    write_csv(args.results_dir / "centralized.csv", [history[-1]])
+    write_csv(args.results_dir / "centralized_history.csv", history)
 
 
-def run_local_only(args, testloader, in_dim: int, n_classes: int) -> None:
+def run_local_only(args, testloader, in_dim: int, n_classes: int, part_name: str) -> None:
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     client_histories: list[list[dict]] = []
     for client_id in range(args.num_clients):
@@ -74,12 +78,14 @@ def run_local_only(args, testloader, in_dim: int, n_classes: int) -> None:
 
     # Chi tiết theo client để báo cáo độ lệch chuẩn; schema FL vẫn giữ nguyên.
     final_rows = [history[-1] for history in client_histories]
-    write_csv(args.output_dir / "local_only.csv", final_rows)
+    write_csv(args.results_dir / f"local_only_{part_name}.csv", final_rows)
     detail_rows = []
     for client_id, history in enumerate(client_histories):
         for row in history:
             detail_rows.append({"client": client_id, **row})
-    pd.DataFrame(detail_rows).to_csv(args.output_dir / "local_only_clients.csv", index=False)
+    pd.DataFrame(detail_rows).to_csv(
+        args.results_dir / f"local_only_clients_{part_name}.csv", index=False
+    )
 
     mean_history = []
     for epoch in range(args.epochs):
@@ -89,7 +95,7 @@ def run_local_only(args, testloader, in_dim: int, n_classes: int) -> None:
             numeric = pd.to_numeric(frame[column], errors="coerce")
             row[column] = float(numeric.mean())
         mean_history.append(row)
-    write_csv(args.output_dir / "local_only_history.csv", mean_history)
+    write_csv(args.results_dir / f"local_only_history_{part_name}.csv", mean_history)
 
 
 def main() -> None:
@@ -99,29 +105,32 @@ def main() -> None:
     parser.add_argument("--alpha", type=float, default=0.5)
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--num-clients", type=int, default=10)
-    parser.add_argument("--rounds", type=int, default=30)
-    parser.add_argument("--local-epochs", type=int, default=3)
-    parser.add_argument("--epochs", type=int, default=None,
-                        help="Số epoch baseline; mặc định rounds * local-epochs.")
+    parser.add_argument("--epochs", type=int, default=30,
+                        help="Số epoch baseline (mặc định 30, theo mục 2.5.1).")
+    parser.add_argument("--only", choices=["centralized", "local_only", "both"], default="both")
     parser.add_argument("--learning-rate", type=float, default=0.01)
     parser.add_argument("--batch-size", type=int, default=64)
     parser.add_argument("--data-dir", default="data/processed")
-    parser.add_argument("--output-dir", default=None)
+    parser.add_argument("--results-dir", default=None)
     args = parser.parse_args()
     if args.num_clients < 1:
         parser.error("--num-clients phải >= 1")
-    args.epochs = args.epochs if args.epochs is not None else args.rounds * args.local_epochs
     if args.epochs < 1:
         parser.error("--epochs phải >= 1")
-    args.output_dir = Path(args.output_dir or Path("results") / args.task_mode)
-    args.output_dir.mkdir(parents=True, exist_ok=True)
+    args.results_dir = Path(args.results_dir or Path("results") / args.task_mode)
+    args.results_dir.mkdir(parents=True, exist_ok=True)
 
     testloader, in_dim, n_classes = load_central_test_data(
         task_mode=args.task_mode, batch_size=256, data_dir=args.data_dir
     )
-    run_centralized(args, testloader, in_dim, n_classes)
-    run_local_only(args, testloader, in_dim, n_classes)
-    print(f"Đã ghi baseline vào {args.output_dir}")
+    if args.only in ("centralized", "both"):
+        run_centralized(args, testloader, in_dim, n_classes)
+    if args.only in ("local_only", "both"):
+        run_local_only(
+            args, testloader, in_dim, n_classes,
+            partition_name(args.partition_type, args.alpha),
+        )
+    print(f"Đã ghi baseline vào {args.results_dir}")
 
 
 if __name__ == "__main__":

@@ -163,12 +163,14 @@ def train_local(
     """
     if epochs < 1 or lr <= 0 or mu < 0:
         raise ValueError("epochs phải >=1, learning rate >0 và mu >=0")
+    if mu > 0.0 and global_params is None:
+        raise ValueError("FedProx yêu cầu global_params khi mu > 0")
 
     model.to(device).train()
     criterion = nn.CrossEntropyLoss()
     optimizer = torch.optim.SGD(model.parameters(), lr=lr)  # Không dùng Momentum.
 
-    use_prox = mu > 0.0 and global_params is not None
+    use_prox = mu > 0.0
     if use_prox:
         reference = [
             torch.as_tensor(value, device=device, dtype=parameter.dtype).detach().clone()

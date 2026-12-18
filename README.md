@@ -95,6 +95,12 @@ Khi dữ liệu nằm ngoài `data/processed`, truyền rõ thư mục dữ li�
 python run_experiments.py --task-mode binary --data-dir data/processed --rounds 2 --quick
 ```
 
+Có thể tách kết quả theo seed/thí nghiệm bằng `--results-dir`:
+
+```powershell
+python run_experiments.py --task-mode binary --data-dir data/processed --results-dir results/seed42 --rounds 30
+```
+
 Chạy toàn bộ cấu hình:
 
 ```powershell
@@ -106,7 +112,7 @@ python run_experiments.py --task-mode binary --rounds 30
 Vẽ biểu đồ:
 
 ```powershell
-python plot_results.py --task-mode binary
+python plot_results.py --task-mode binary --results-dir results/binary
 ```
 
 CSV nằm trong `results/<task-mode>/`. Chỉ chạy `analyze_results.py` khi đã chuẩn bị các CSV theo quy ước tên/định dạng mô tả ở đầu file; công cụ này không tự huấn luyện mô hình.
@@ -114,18 +120,19 @@ CSV nằm trong `results/<task-mode>/`. Chỉ chạy `analyze_results.py` khi đ
 Baseline dùng chung `MLP`, `train_local`, `test` và seed với Flower:
 
 ```powershell
-python run_baselines.py --task-mode binary --data-dir data/processed --partition-type iid --epochs 2
+python run_baselines.py --task-mode binary --data-dir data/processed --results-dir results/binary --only both --epochs 30
+python run_baselines.py --task-mode binary --data-dir data/processed --results-dir results/binary --only local_only --partition-type dirichlet --alpha 0.1 --epochs 30
 python analyze_results.py --results results/binary --out analysis_out
 ```
 
-Mặc định baseline chạy `rounds * local-epochs = 30 * 3` epoch. Có thể đổi bằng `--epochs`. Centralized dùng toàn bộ train set; local-only dùng đúng partition từ `data.py` và ghi thêm `local_only_clients.csv` (chi tiết từng client), `centralized_history.csv` và `local_only_history.csv` để theo dõi từng epoch. Hai file `centralized.csv` và `local_only.csv` giữ schema metric của CSV Flower để `analyze_results.py` tạo bảng có hàng Centralized và Local-only.
+Baseline mặc định chạy 30 epoch, khớp mục 2.5.1; đổi bằng `--epochs`. Dùng `--only centralized` để chỉ chạy Centralized hoặc `--only local_only` để chỉ chạy Local-only. Centralized chỉ cần chạy một lần; Local-only dùng đúng partition từ `data.py` và ghi `local_only_iid.csv`, `local_only_a0.5.csv` hoặc `local_only_a0.1.csv`, cùng các file `_clients`/`_history` có hậu tố tương ứng. `analyze_results.py` vẫn đọc được `local_only.csv` cũ. `--results-dir` cho phép tách kết quả giữa các seed.
 
 Xuất phân bố nhãn theo client cho các biểu đồ Non-IID:
 
 ```powershell
-python export_partitions.py --task-mode binary --partition-type iid
-python export_partitions.py --task-mode binary --partition-type dirichlet --alpha 0.5
-python export_partitions.py --task-mode binary --partition-type dirichlet --alpha 0.1
+python export_partitions.py --task-mode binary --results-dir results/binary --partition-type iid
+python export_partitions.py --task-mode binary --results-dir results/binary --partition-type dirichlet --alpha 0.5
+python export_partitions.py --task-mode binary --results-dir results/binary --partition-type dirichlet --alpha 0.1
 ```
 
 Các lệnh tạo `partition_iid.csv`, `partition_a0.5.csv` và `partition_a0.1.csv`. Khi chạy Flower, vòng cuối cũng tạo `perclass_<tên-kịch-bản>.csv` để `analyze_results.py` tổng hợp recall từng lớp.

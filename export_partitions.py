@@ -19,7 +19,9 @@ def main() -> None:
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--num-clients", type=int, default=10)
     parser.add_argument("--data-dir", default="data/processed")
-    parser.add_argument("--output-dir", default=None)
+    parser.add_argument("--results-dir", default=None,
+                        help="thư mục ghi partition CSV; mặc định results/<task-mode>")
+    parser.add_argument("--output-dir", default=None, help=argparse.SUPPRESS)
     args = parser.parse_args()
 
     meta = get_data_metadata(args.task_mode, args.data_dir)
@@ -45,7 +47,7 @@ def main() -> None:
         partition_name = "iid"
     else:
         partition_name = f"a{args.alpha:g}"
-    output_dir = Path(args.output_dir or Path("results") / args.task_mode)
+    output_dir = Path(args.results_dir or args.output_dir or Path("results") / args.task_mode)
     output_dir.mkdir(parents=True, exist_ok=True)
     output = output_dir / f"partition_{partition_name}.csv"
     pd.DataFrame(rows, columns=["client", "class", "count"]).to_csv(output, index=False)

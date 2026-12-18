@@ -14,7 +14,8 @@ Cách dùng:
 
 Quy ước tên file trong thư mục --results
   centralized.csv                 1 dòng : round,loss,accuracy,precision,recall,f1,macro_f1,fpr,...
-  local_only.csv                  mỗi client 1 dòng : cùng schema metric như centralized.csv
+  local_only_<partition>.csv      mỗi client 1 dòng : cùng schema metric như centralized.csv
+  local_only.csv                  tên cũ được chấp nhận như fallback
   <algo>_<partition>.csv          mỗi vòng 1 dòng   : round,loss,accuracy,precision,recall,f1,macro_f1,fpr,...
         algo      : fedavg | fedprox_mu0.01 | fedprox_mu0.1 | fedprox_mu1.0 (hoặc mu khác)
         partition : iid | a0.5 | a0.1   (a = tham số alpha của phân phối Dirichlet)
@@ -252,13 +253,19 @@ def main():
     comm = 2 * args.clients_per_round * param_bytes   # tải xuống + tải lên mỗi vòng
 
     cen_path = os.path.join(args.results, "centralized.csv")
-    loc_path = os.path.join(args.results, "local_only.csv")
     cen = pd.read_csv(cen_path) if os.path.exists(cen_path) else None
-    loc = pd.read_csv(loc_path) if os.path.exists(loc_path) else None
+    local_paths = {}
+    for path in glob.glob(os.path.join(args.results, "local_only_*.csv")):
+        name = os.path.basename(path)[:-4]
+        if name.startswith("local_only_clients_") or name.startswith("local_only_history_"):
+            continue
+        local_paths[name[len("local_only_"):]] = pd.read_csv(path)
+    legacy_local_path = os.path.join(args.results, "local_only.csv")
+    legacy_loc = pd.read_csv(legacy_local_path) if os.path.exists(legacy_local_path) else None
     if cen is None:
         print("CẢNH BÁO: thiếu centralized.csv; tiếp tục không có baseline Centralized.")
-    if loc is None:
-        print("CẢNH BÁO: thiếu local_only.csv; tiếp tục không có baseline Local-only.")
+    if not local_paths and legacy_loc is None:
+        print("CẢNH BÁO: thiếu local_only_<partition>.csv/local_only.csv; tiếp tục không có baseline Local-only.")
     f1_ref = float(cen["f1"].iloc[0]) if cen is not None else max(r["f1"].max() for r in runs.values())
 
     # ---- Bảng 3.4.1: chỉ số cuối cùng của mọi phương pháp
@@ -266,9 +273,15 @@ def main():
     if cen is not None:
         rows.append({"Phương pháp": "Centralized", "Phân phối": "—",
                      **{METRIC_LABEL[m]: cen[m].iloc[0] for m in METRICS}})
-    if loc is not None:
-        rows.append({"Phương pháp": "Local-only (trung bình ± độ lệch chuẩn giữa các client)", "Phân phối": "—",
-                     **{METRIC_LABEL[m]: f"{loc[m].mean():.4f} ± {loc[m].std(ddof=0):.4f}" for m in METRICS}})
+    local_items = list(local_paths.items())
+    if not local_items and legacy_loc is not None:
+        local_items = [("—", legacy_loc)]
+    for local_part, loc in local_items:
+        rows.append({
+            "Phương pháp": "Local-only (trung bình ± độ lệch chuẩn giữa các client)",
+            "Phân phối": PART_LABEL.get(local_part, local_part),
+            **{METRIC_LABEL[m]: f"{loc[m].mean():.4f} ± {loc[m].std(ddof=0):.4f}" for m in METRICS},
+        })
     for part in parts:
         for a in sorted({a for (a, p) in runs if p == part}, key=algo_sort_key):
             d = runs[(a, part)]

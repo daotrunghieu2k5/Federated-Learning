@@ -45,9 +45,11 @@ def plot_group(
 def main() -> None:
     parser = argparse.ArgumentParser(description="Vẽ biểu đồ kết quả thực nghiệm FL.")
     parser.add_argument("--task-mode", choices=["binary", "multiclass"], default="binary")
+    parser.add_argument("--results-dir", default=None,
+                        help="thư mục đọc CSV; mặc định results/<task-mode>")
     args = parser.parse_args()
 
-    results_dir = Path("results") / args.task_mode
+    results_dir = Path(args.results_dir or Path("results") / args.task_mode)
     plots_dir = results_dir / "plots"
 
     # 1. So sánh FedAvg trên IID vs Non-IID (alpha = 0.5, 0.1)

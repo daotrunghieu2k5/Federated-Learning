@@ -222,6 +222,8 @@ def main() -> None:
     parser.add_argument("--batch-size", type=int, default=64)
     parser.add_argument("--num-clients", type=int, default=10)
     parser.add_argument("--data-dir", default="data/processed")
+    parser.add_argument("--results-dir", default=None,
+                        help="thư mục ghi CSV; mặc định results/<task-mode>")
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument(
         "--quick",
@@ -254,7 +256,7 @@ def main() -> None:
         experiments = [e for e in experiments if e[0] in requested]
 
     flwr_bin = find_flwr_executable()
-    results_dir = (Path("results") / args.task_mode).resolve()
+    results_dir = Path(args.results_dir or Path("results") / args.task_mode).resolve()
 
     statuses = {}
     pending = []
